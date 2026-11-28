@@ -1,0 +1,6 @@
+{
+  "name": "Pocket Collider",
+  "version": "0.1.0",
+  "entry": "main.ts",
+  "orientation": "portrait"
+}
