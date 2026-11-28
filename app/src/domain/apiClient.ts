@@ -58,7 +58,20 @@ export function createLeCodesTransport(config: {
 
   async function fetchReact(request: ReactApiRequest): Promise<ReactApiResponse | null> {
     const host = globalThis as unknown as LeCodesHostGlobals
-    if (typeof host.fetch !== 'function') {
+    const fetchFn =
+      typeof fetch === 'function'
+        ? (fetch as unknown as LeCodesHostGlobals['fetch'])
+        : host.fetch
+    const setTimeoutFn =
+      typeof setTimeout === 'function'
+        ? (setTimeout as unknown as LeCodesHostGlobals['setTimeout'])
+        : host.setTimeout
+    const clearTimeoutFn =
+      typeof clearTimeout === 'function'
+        ? (clearTimeout as unknown as LeCodesHostGlobals['clearTimeout'])
+        : host.clearTimeout
+
+    if (typeof fetchFn !== 'function') {
       console.log('[API] fetch unavailable on host')
       return null
     }
@@ -69,7 +82,7 @@ export function createLeCodesTransport(config: {
 
     const fetchSafe = async (): Promise<ReactApiResponse | null> => {
       try {
-        const res = await host.fetch!(endpoint, {
+        const res = await fetchFn(endpoint, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -98,8 +111,8 @@ export function createLeCodesTransport(config: {
     }
 
     const timeoutPromise = new Promise<null>((resolve) => {
-      if (typeof host.setTimeout === 'function') {
-        timerId = host.setTimeout(() => {
+      if (typeof setTimeoutFn === 'function') {
+        timerId = setTimeoutFn(() => {
           console.log(`[API] timeout after ${timeoutMs}ms`)
           resolve(null)
         }, timeoutMs)
@@ -109,8 +122,8 @@ export function createLeCodesTransport(config: {
     try {
       return await Promise.race([fetchSafe(), timeoutPromise])
     } finally {
-      if (timerId !== undefined && typeof host.clearTimeout === 'function') {
-        host.clearTimeout(timerId)
+      if (timerId !== undefined && typeof clearTimeoutFn === 'function') {
+        clearTimeoutFn(timerId)
       }
     }
   }
