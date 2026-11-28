@@ -60,9 +60,9 @@ async function main(): Promise<void> {
     texture: atlas.bgChamber,
     size: [device.width || 390, device.height || 844],
     position: [0, 0],
-    z: -10,
     renderPriority: 0,
   })
+  bgSprite.z = -10
   scene.add(bgSprite)
 
   createChamberWalls(scene, bounds)

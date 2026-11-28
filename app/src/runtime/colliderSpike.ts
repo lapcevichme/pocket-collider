@@ -81,11 +81,11 @@ export interface ColliderSpikeOptions {
 }
 
 export class ColliderSpikeSystem extends System<'spike', Scene2D> {
-  private seed!: SeedGraphData
-  private atlas!: SpriteAtlas
-  private fonts!: FontSet
-  private bounds!: ChamberBounds
-  private motion!: MotionController
+  seed!: SeedGraphData
+  atlas!: SpriteAtlas
+  fonts!: FontSet
+  bounds!: ChamberBounds
+  motion!: MotionController
 
   private bodies: ColliderBody[] = []
   private shake!: CameraShakeController
@@ -99,15 +99,7 @@ export class ColliderSpikeSystem extends System<'spike', Scene2D> {
   private readonly hudFps = signal('FPS: -- | 12 bodies | Path2D: 60Hz')
   private readonly hudPathLabel = signal('Path: 60Hz')
 
-  onAttach(opts?: ColliderSpikeOptions): void {
-    if (!opts) {
-      throw new Error('ColliderSpikeSystem requires options')
-    }
-    this.seed = opts.seed
-    this.atlas = opts.atlas
-    this.fonts = opts.fonts
-    this.bounds = opts.bounds
-    this.motion = opts.motion
+  onAttach(): void {
     this.shake = new CameraShakeController(0)
 
     this.spawnTestBodies()
@@ -142,15 +134,15 @@ export class ColliderSpikeSystem extends System<'spike', Scene2D> {
         size: [radius * 3.1, radius * 3.1],
         color: el.color_secondary,
         opacity: 0.48,
-        z: 0,
       })
+      glowSprite.z = 0
 
       const shapeSprite = new Sprite({
         texture: this.atlas.shapes[el.shape],
         size: [radius * 2.1, radius * 2.1],
         color: el.color_primary,
-        z: 1,
       })
+      shapeSprite.z = 1
 
       const codeLabel = new Text2D({
         font: this.fonts.bold,
@@ -179,9 +171,9 @@ export class ColliderSpikeSystem extends System<'spike', Scene2D> {
           units: 'px',
           color: el.color_secondary,
           cap: 'round',
-          z: 3,
         },
       )
+      arcPath.z = 3
 
       // Shape2D must always be attached strictly before Physics2D.
       const root = new Node2D({
@@ -294,7 +286,7 @@ export class ColliderSpikeSystem extends System<'spike', Scene2D> {
         const dist = Math.sqrt(dx * dx + dy * dy)
         if (dist < 140 && dist > 1) {
           const strength = (1 - dist / 140) * 420
-          body.root.physics.applyImpulse([(dx / dist) * strength, (dy / dist) * strength])
+          body.root.get(Physics2D)?.applyImpulse([(dx / dist) * strength, (dy / dist) * strength])
         }
       }
     })
@@ -306,7 +298,7 @@ export class ColliderSpikeSystem extends System<'spike', Scene2D> {
     for (let i = 0; i < this.bodies.length; i++) {
       const body = this.bodies[i]
       const angle = i * 1.1 + 0.4
-      body.root.physics.applyImpulse([Math.cos(angle) * 280, Math.sin(angle) * 280])
+      body.root.get(Physics2D)?.applyImpulse([Math.cos(angle) * 280, Math.sin(angle) * 280])
     }
   }
 

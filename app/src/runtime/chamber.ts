@@ -58,16 +58,19 @@ export function createChamberWalls(scene: Scene2D, bounds: ChamberBounds): Node2
   const frame = Path2D.roundRect([bounds.width, bounds.height], 24, {
     position: [centerX, centerY],
     stroke: { width: 2, units: 'px', color: '#38BDF888' },
-    z: 1,
   })
+  frame.z = 1
 
   scene.add(...walls, frame)
   return walls
 }
 
 export function clampBodyToChamber(node: Node2D, radius: number, bounds: ChamberBounds): void {
+  const phys = node.get(Physics2D)
+  if (!phys) return
+
   const pos = node.position
-  const vel = node.physics.velocity
+  const vel = phys.velocity
 
   const minX = bounds.left + radius + 1
   const maxX = bounds.right - radius - 1
@@ -107,13 +110,13 @@ export function clampBodyToChamber(node: Node2D, radius: number, bounds: Chamber
     const scale = maxSpeed / Math.sqrt(speedSq)
     vx *= scale
     vy *= scale
-    node.physics.velocity = [vx, vy]
+    phys.velocity = [vx, vy]
   }
 
   if (changed) {
     node.position = [clampedX, clampedY]
-    node.physics.velocity = [vx, vy]
-    node.physics.awake = true
+    phys.velocity = [vx, vy]
+    phys.awake = true
   }
 }
 
