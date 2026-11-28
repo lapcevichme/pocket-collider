@@ -19,6 +19,7 @@ import {
   type ReactionEngine,
   type SeedGraphData,
 } from '../domain/index'
+import { AudioManager } from './audio'
 import { triggerChainSpark, updateElementBehaviors, type BehaviorCallbacks } from './behaviors'
 import {
   CameraShakeController,
@@ -27,8 +28,15 @@ import {
   clampPointToChamber,
   HitStopController,
 } from './chamber'
+import { CollapseDirector, shareCollapseCard } from './collapse'
 import { TouchInputController } from './input'
 import { MotionController } from './motion'
+import {
+  createCodexModal,
+  createCollapseModal,
+  type CodexModalHandle,
+  type CollapseModalHandle,
+} from './overlays'
 import type {
   ChamberBounds,
   ColliderBody,
@@ -92,6 +100,7 @@ export interface ColliderGameOptions {
   fonts: FontSet
   bounds: ChamberBounds
   motion: MotionController
+  audio: AudioManager
 }
 
 export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
@@ -100,12 +109,16 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   fonts!: FontSet
   bounds!: ChamberBounds
   motion!: MotionController
+  audio!: AudioManager
 
   private reactionEngine!: ReactionEngine
   private progression!: ProgressionEngine
   private input!: TouchInputController
   private shake!: CameraShakeController
   private hitStop!: HitStopController
+  private collapse!: CollapseDirector
+  private codexModal!: CodexModalHandle
+  private collapseModal!: CollapseModalHandle
 
   private bodies: ColliderBody[] = []
   private nodeToBody = new Map<Node2D, ColliderBody>()
@@ -136,6 +149,9 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   // Reactive HUD signals
   private readonly hudQuest = signal('Квест: —')
   private readonly hudResonance = signal('Резонанс: 0% | 4 откр.')
+  private readonly hudResonancePct = signal(0)
+  private readonly hudCollapseReady = signal(false)
+  private readonly hudSoundLabel = signal('Звук')
   private readonly hudBanner = signal('')
   private readonly hudVortexLabel = signal('Вихрь')
   private readonly hudFps = signal('60 FPS')
@@ -146,6 +162,8 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   onAttach(): void {
     this.shake = new CameraShakeController(0)
     this.hitStop = new HitStopController()
+    this.collapse = new CollapseDirector(this.scene, this.bounds, this.atlas)
+    this.hudSoundLabel.value = this.audio.isSoundEnabled() ? 'Звук' : 'Тихо'
 
     let savedJson: string | null = null
     try {
@@ -178,10 +196,12 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
 
   onDetach(): void {
     this.hitStop.reset()
+    this.collapse?.cleanup()
     this.input?.cancelAll()
   }
 
   private vibrate(style: 'tick' | 'light' | 'medium' | 'heavy' | 'success'): void {
+    if (!this.audio.isHapticsEnabled()) return
     const now = Date.now()
     if (now - this.lastVibrateMs < PHYSICS_CONSTANTS.VIBRATE_COOLDOWN_MS) {
       return
@@ -220,7 +240,10 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     }
 
     const totalDiscovered = snap.discoveredOrder.length
-    this.hudResonance.value = `Резонанс: ${Math.round(snap.resonance)}% | ${totalDiscovered} откр.`
+    const pct = Math.max(0, Math.min(100, Math.round(snap.resonance)))
+    this.hudResonancePct.value = pct
+    this.hudCollapseReady.value = pct >= 100 && !this.collapse.isActive()
+    this.hudResonance.value = `Резонанс: ${pct}% | ${totalDiscovered} откр.`
 
     const ordered: ElementDef[] = []
     for (const id of snap.discoveredOrder) {
@@ -228,6 +251,27 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       if (el) ordered.push(el)
     }
     this.dockElements.value = ordered
+  }
+
+  private startCollapseSequence(): void {
+    if (this.collapse.isActive()) return
+    const snap = this.progression.getState()
+    if (snap.resonance < 100) return
+
+    this.input.cancelAll()
+    this.hitStop.reset()
+    this.hudCollapseReady.value = false
+
+    const activeEls = this.bodies.map((b) => b.element)
+    const collapseResult = this.progression.triggerCollapse(activeEls)
+    this.persistProgression()
+    this.refreshHudFromProgression()
+
+    this.collapse.start(collapseResult, {
+      onShake: (intensity, dur) => this.shake.trigger(intensity, dur),
+      onVibrate: (style) => this.vibrate(style),
+      onBoomSfx: () => this.audio.playSfx('boom'),
+    })
   }
 
   private spawnStarters(): void {
@@ -498,15 +542,17 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       this.hitStop.trigger(PHYSICS_CONSTANTS.HIT_STOP_MS)
       this.shake.trigger(11, 0.28)
       this.vibrate('heavy')
+      this.audio.playSfx('boom')
       this.spawnShockwave(midX, midY, '#38BDF8', 22, 2.4, 240)
       this.startPlasma(bodyA, bodyB, 'impact', chainSparkSourceId)
       return
     }
 
-    // Idle bounce feedback: soft spark + tick + clear onboarding hint in first 30 seconds.
+    // Idle bounce feedback: soft spark + tick + clink + clear onboarding hint in first 30 seconds.
     if (relSpeed >= 70) {
       this.spawnShockwave(midX, midY, '#94A3B8', 8, 1.8, 160)
       this.vibrate('tick')
+      this.audio.playSfx('clink')
       if (
         !bodyA.isDragging &&
         !bodyB.isDragging &&
@@ -578,6 +624,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
 
     this.scene.add(glowSprite, ringPath)
     this.vibrate('light')
+    this.audio.playSfx('charge')
 
     const plasma: PlasmaSynthesis = {
       id: this.nextPlasmaId++,
@@ -694,13 +741,20 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
 
     if (update.completedQuest) {
       this.vibrate('success')
+      this.audio.playSfx('discover')
       this.showBanner(`Квест выполнен: ${update.completedQuest.title}! (+${update.resonanceDelta}%)`, 3000)
     } else if (update.isNewElement) {
       this.vibrate('success')
+      this.audio.playSfx('discover')
       this.showBanner(`Открыт элемент: ${result.element.name} (${result.element.code})`, 2600)
     } else {
       this.vibrate('medium')
+      this.audio.playSfx('clink')
       this.showBanner(`Синтез: ${result.element.name}`, 1400)
+    }
+
+    if (update.readyForCollapse && !update.snapshot.collapsedOnce) {
+      this.startCollapseSequence()
     }
   }
 
@@ -832,6 +886,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.scene.add(this.vortex.ringPath)
 
     this.vibrate('medium')
+    this.audio.playSfx('vortex')
     this.showBanner('Вихрь активирован!', 1200)
   }
 
@@ -1006,7 +1061,11 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       this.refreshHudFromProgression()
       if (update.completedQuest) {
         this.vibrate('success')
+        this.audio.playSfx('discover')
         this.showBanner(`Квест выполнен: ${update.completedQuest.title}!`, 3000)
+      }
+      if (update.readyForCollapse && !update.snapshot.collapsedOnce) {
+        this.startCollapseSequence()
       }
     }
   }
@@ -1084,6 +1143,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         this.spawnShockwave(pos.x, pos.y, '#EF4444', body.radius, 5.2, 320)
         this.shake.trigger(13, 0.32)
         this.vibrate('heavy')
+        this.audio.playSfx('boom')
         this.destroyBody(body)
       },
       onSparkLightning: (x1, y1, x2, y2, color) => {
@@ -1094,13 +1154,67 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   }
 
   private attachHud(): void {
-    // Top bar: active quest + resonance & discovery count + compact FPS
+    this.codexModal = createCodexModal(this.seed)
+    this.collapseModal = createCollapseModal({
+      onShare: (result) => {
+        void shareCollapseCard(result)
+      },
+      onSandbox: () => {
+        this.progression.markSandboxMode()
+        this.persistProgression()
+        this.resetChamber()
+        this.showBanner('Свободная песочница открыта!', 2200)
+      },
+    })
+
+    // Top bar: active quest + visual Resonance bar (0..100%) + Codex & Sound buttons
     const questText = UIText(() => this.hudQuest.value)
       .named('hud_quest')
       .style({
         fontSize: 12,
         color: '#F8FAFC',
         fontWeight: 'bold',
+      })
+
+    const resonanceFill = UIBox().style({
+      height: 6,
+      width: () => `${this.hudResonancePct.value}%`,
+      backgroundColor: () => (this.hudResonancePct.value >= 100 ? '#FACC15' : '#38BDF8'),
+      borderRadius: 4,
+    })
+
+    const resonanceTrack = UIBox(resonanceFill).style({
+      height: 6,
+      backgroundColor: '#1E293B',
+      borderRadius: 4,
+    })
+
+    const codexBtn = UIButton(
+      UIText('Кодекс').style({ fontSize: 11, color: '#FFFFFF', fontWeight: 'bold' }),
+    )
+      .named('btn_codex')
+      .style({
+        backgroundColor: '#1D4ED8',
+        padding: 6,
+        borderRadius: 8,
+      })
+      .onClick(() => {
+        this.input.cancelAll()
+        this.codexModal.open(this.progression.getState())
+      })
+
+    const soundBtn = UIButton(
+      UIText(() => this.hudSoundLabel.value).style({ fontSize: 11, color: '#E2E8F0' }),
+    )
+      .named('btn_sound')
+      .style({
+        backgroundColor: '#334155',
+        padding: 6,
+        borderRadius: 8,
+      })
+      .onClick(() => {
+        const enabled = this.audio.toggleSound()
+        this.hudSoundLabel.value = enabled ? 'Звук' : 'Тихо'
       })
 
     const statusRow = UIRow(
@@ -1110,19 +1224,21 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       UIText(() => this.hudFps.value)
         .named('hud_fps')
         .style({ fontSize: 11, color: '#94A3B8' }),
-    ).style({ gap: 12 })
+      codexBtn,
+      soundBtn,
+    ).style({ gap: 8, alignItems: 'center' })
 
     const topPanel = UIWidget(
-      UIColumn(questText, statusRow).style({
-        gap: 4,
-        backgroundColor: '#0F172AD9',
+      UIColumn(questText, resonanceTrack, statusRow).style({
+        gap: 6,
+        backgroundColor: '#0F172AE0',
         padding: 10,
         borderRadius: 12,
       }),
     ).style({
       left: 16,
       right: 16,
-      top: 38,
+      top: 36,
     })
 
     // Floating status/hint banner
@@ -1139,25 +1255,34 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     ).style({
       left: 24,
       right: 24,
-      top: 106,
+      top: 124,
       opacity: () => (this.hudBanner.value.length > 0 ? 1 : 0),
     })
 
-    // Bottom bar: quick spawn buttons for discovered elements + Vortex + Reset
+    // Bottom bar: quick spawn buttons for discovered elements + Vortex + Reset + Collapse trigger
     const spawnDock = UIScrollable(
       UIRow(() =>
         this.dockElements.value.map((el) =>
           UIButton(
-            UIText(`${el.code} ${el.name}`).style({
-              fontSize: 11,
-              color: '#FFFFFF',
-            }),
+            UIRow(
+              UIText(el.code).style({
+                fontSize: 11,
+                fontWeight: 'bold',
+                color: el.color_secondary,
+              }),
+              UIText(el.name).style({
+                fontSize: 11,
+                color: '#FFFFFF',
+              }),
+            ).style({ gap: 4 }),
           )
             .named(`dock_${el.id}`)
             .style({
               backgroundColor: '#1E293BE6',
               padding: 8,
               borderRadius: 10,
+              borderWidth: 1,
+              borderColor: el.color_primary,
             })
             .onClick(() => {
               const cx = (this.bounds.left + this.bounds.right) * 0.5
@@ -1166,6 +1291,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
               const jitterY = ((this.nextInstanceId * 19) % 60) - 30
               this.spawnElement(el, cx + jitterX, cy + jitterY, 0, 20)
               this.vibrate('tick')
+              this.audio.playSfx('clink')
             }),
         ),
       ).style({ gap: 6 }),
@@ -1203,10 +1329,26 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       })
       .onClick(() => this.resetChamber())
 
+    const collapseBtn = UIButton(
+      UIText('КОЛЛАПС!').style({
+        fontSize: 13,
+        color: '#0F172A',
+        fontWeight: 'bold',
+      }),
+    )
+      .named('btn_collapse')
+      .style({
+        backgroundColor: '#FACC15',
+        padding: 10,
+        borderRadius: 10,
+        opacity: () => (this.hudCollapseReady.value ? 1 : 0),
+      })
+      .onClick(() => this.startCollapseSequence())
+
     const bottomBar = UIWidget(
       UIColumn(
         spawnDock,
-        UIRow(vortexBtn, resetBtn).style({ gap: 10 }),
+        UIRow(vortexBtn, resetBtn, collapseBtn).style({ gap: 10 }),
       ).style({ gap: 8 }),
     ).style({
       left: 16,
@@ -1214,10 +1356,34 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       bottom: 20,
     })
 
-    this.scene.widgets.append(topPanel, banner, bottomBar)
+    this.scene.widgets.append(
+      topPanel,
+      banner,
+      bottomBar,
+      this.codexModal.modal,
+      this.collapseModal.modal,
+    )
   }
 
   update(dt: number): void {
+    // 0. Controlled Collapse climax overrides regular simulation
+    if (this.collapse.isActive()) {
+      const safeDtCollapse = Math.min(0.05, Math.max(0.001, dt))
+      this.shake.update(this.scene.camera, safeDtCollapse)
+      this.collapse.update(safeDtCollapse, this.bodies, {
+        onVibrate: (style) => this.vibrate(style),
+        onDiscoverSfx: () => this.audio.playSfx('discover'),
+        onBoomSfx: () => this.audio.playSfx('boom'),
+        onComplete: (result) => {
+          while (this.bodies.length > 0) {
+            this.destroyBody(this.bodies[0])
+          }
+          this.collapseModal.open(result)
+        },
+      })
+      return
+    }
+
     // 1. Hit-stop guard (40ms impact freeze via wall-clock Date.now())
     if (this.hitStop.update()) {
       this.shake.update(this.scene.camera, 0.016)

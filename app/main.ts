@@ -3,6 +3,7 @@
 
 import { PHYSICS_CONSTANTS } from './src/domain/constants'
 import type { SeedGraphData } from './src/domain/types'
+import { AudioManager } from './src/runtime/audio'
 import { computeChamberBounds, createChamberWalls } from './src/runtime/chamber'
 import { ColliderGameSystem } from './src/runtime/colliderGame'
 import { MotionController } from './src/runtime/motion'
@@ -70,11 +71,16 @@ async function main(): Promise<void> {
   const motion = new MotionController()
   await motion.start()
 
+  const audio = new AudioManager()
+  audio.startAmbient()
+
   app.addEventListener('pause', () => {
     motion.stop()
+    audio.onAppPause()
   })
   app.addEventListener('resume', () => {
     void motion.start()
+    audio.onAppResume()
   })
 
   scene.system(ColliderGameSystem, {
@@ -83,6 +89,7 @@ async function main(): Promise<void> {
     fonts,
     bounds,
     motion,
+    audio,
   })
 
   scene.open()
