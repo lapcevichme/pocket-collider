@@ -2,5 +2,12 @@
   "name": "Pocket Collider",
   "version": "0.1.0",
   "entry": "main.ts",
-  "orientation": "portrait"
+  "orientation": "portrait",
+  "plugins": {},
+  "android": {
+    "applicationId": "com.pocketcollider.app",
+    "versionCode": 1,
+    "sdk": "2.14.9",
+    "variant": "auto"
+  }
 }
