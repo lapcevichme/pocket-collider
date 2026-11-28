@@ -1,4 +1,4 @@
-"""Unit tests for deterministic Russian morpheme fallback generator."""
+"""Unit tests for deterministic Russian comedy/morpheme fallback generators."""
 
 from __future__ import annotations
 
@@ -6,7 +6,13 @@ from typing import Any
 
 import jsonschema
 
-from app.fallback import generate_fallback_element, hex_to_hsl
+from app.fallback import (
+    compute_resonance_bonus,
+    generate_fallback_element,
+    generate_fallback_verdict,
+    generate_scan_fallback,
+    hex_to_hsl,
+)
 from app.models import Condition, ElementBehavior, ElementModel
 
 
@@ -73,3 +79,40 @@ def test_fallback_handles_non_cyrillic_inputs_cleanly(
 ) -> None:
     out = generate_fallback_element("quantum_x", "42", "centrifuge")
     jsonschema.validate(instance=out.model_dump(), schema=element_schema)
+
+
+def test_judge_fallback_verdict_and_resonance_bonus() -> None:
+    assert compute_resonance_bonus(0) == 5
+    assert compute_resonance_bonus(100) == 25
+
+    s1, v1, t1, b1 = generate_fallback_verdict(
+        "ord_monday",
+        "Срочно! Пережить понедельник без кофе!",
+        "Паника",
+        "unstable",
+        "Пульс 180, но таска закрыта.",
+        "impact",
+    )
+    s2, v2, t2, b2 = generate_fallback_verdict(
+        "ord_monday",
+        "Срочно! Пережить понедельник без кофе!",
+        "  паника ",
+        "unstable",
+        "Пульс 180, но таска закрыта.",
+        "impact",
+    )
+    assert (s1, v1, t1, b1) == (s2, v2, t2, b2)
+    assert 0 <= s1 <= 100
+    assert 5 <= b1 <= 25
+    assert t1 in ("genius", "chaotic", "disaster", "meh")
+    assert 4 <= len(v1) <= 140
+
+
+def test_scan_fallback_deterministic_and_schema_valid(element_schema: dict[str, Any]) -> None:
+    for payload in (b"", b"\xff\xd8\xff\xe0desk-photo-1", b"\x89PNG\r\n\x1a\ndesk-photo-2"):
+        obj1, el1 = generate_scan_fallback(payload)
+        obj2, el2 = generate_scan_fallback(payload)
+        assert obj1 == obj2
+        assert el1.model_dump() == el2.model_dump()
+        assert len(obj1) >= 2
+        jsonschema.validate(instance=el1.model_dump(), schema=element_schema)

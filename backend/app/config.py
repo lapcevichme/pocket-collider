@@ -44,6 +44,8 @@ class Settings:
     openrouter_api_key: str
     openrouter_model: str
     openrouter_fallback_models: tuple[str, ...]
+    openrouter_vision_model: str
+    openrouter_vision_fallback_models: tuple[str, ...]
     openrouter_http_referer: str
     openrouter_app_title: str
     db_path: Path
@@ -52,8 +54,10 @@ class Settings:
     rate_limit_per_min: int
     daily_token_budget: int
     llm_timeout_sec: float
+    vision_timeout_sec: float
     llm_max_tokens: int
     llm_temperature: float
+    cache_namespace: str
     cors_allow_origins: tuple[str, ...]
 
 
@@ -67,12 +71,21 @@ def load_settings() -> Settings:
     return Settings(
         openrouter_api_key=os.getenv("OPENROUTER_API_KEY", "").strip(),
         openrouter_model=os.getenv(
-            "OPENROUTER_MODEL", "google/gemini-2.5-flash-lite"
+            "OPENROUTER_MODEL", "deepseek/deepseek-v4.1-flash"
         ).strip(),
         openrouter_fallback_models=_parse_csv(
             os.getenv(
                 "OPENROUTER_FALLBACK_MODELS",
-                "google/gemini-3.1-flash-lite,deepseek/deepseek-v4.1-flash",
+                "deepseek/deepseek-v4.1-flash-1017,google/gemini-3.1-flash-lite",
+            )
+        ),
+        openrouter_vision_model=os.getenv(
+            "OPENROUTER_VISION_MODEL", "google/gemini-3.1-flash-lite"
+        ).strip(),
+        openrouter_vision_fallback_models=_parse_csv(
+            os.getenv(
+                "OPENROUTER_VISION_FALLBACK_MODELS",
+                "deepseek/deepseek-v4.1-flash",
             )
         ),
         openrouter_http_referer=os.getenv(
@@ -90,8 +103,10 @@ def load_settings() -> Settings:
         ),
         rate_limit_per_min=max(1, int(os.getenv("RATE_LIMIT_PER_MIN", "30"))),
         daily_token_budget=max(0, int(os.getenv("DAILY_TOKEN_BUDGET", "200000"))),
-        llm_timeout_sec=max(0.5, float(os.getenv("LLM_TIMEOUT_SEC", "3.2"))),
+        llm_timeout_sec=max(0.5, float(os.getenv("LLM_TIMEOUT_SEC", "3.5"))),
+        vision_timeout_sec=max(1.0, float(os.getenv("VISION_TIMEOUT_SEC", "7.5"))),
         llm_max_tokens=max(64, int(os.getenv("LLM_MAX_TOKENS", "160"))),
         llm_temperature=float(os.getenv("LLM_TEMPERATURE", "0.7")),
+        cache_namespace=os.getenv("CACHE_NAMESPACE", "v3").strip() or "v3",
         cors_allow_origins=cors_origins or ("*",),
     )

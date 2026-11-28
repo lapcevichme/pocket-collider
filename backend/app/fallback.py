@@ -1,4 +1,4 @@
-"""Deterministic Russian morpheme fallback generator for offline/error resilience."""
+"""Deterministic Russian comedy/morpheme fallback generators for offline/error resilience."""
 
 from __future__ import annotations
 
@@ -6,7 +6,13 @@ import colorsys
 import hashlib
 import re
 
-from app.models import Condition, ElementBehavior, ElementModel, ElementShape
+from app.models import (
+    Condition,
+    ElementBehavior,
+    ElementModel,
+    ElementShape,
+    JudgeReactionTag,
+)
 from app.normalize import normalize_text
 
 _SHAPES: tuple[ElementShape, ...] = (
@@ -37,15 +43,15 @@ _CYRILLIC_TO_LATIN: dict[str, str] = {
 }
 
 _CONDITION_PREFIXES: dict[Condition, tuple[str, ...]] = {
-    "gentle": ("Синтез", "Эфир", "Сплав", "Кристалл", "Конденсат"),
-    "impact": ("Ударный", "Барический", "Импульсный", "Сверхплотный", "Пиковый"),
-    "centrifuge": ("Вихревой", "Орбитальный", "Спиральный", "Роторный", "Резонансный"),
+    "gentle": ("Синтез", "Эфир", "Сплав", "Сироп", "Конденсат"),
+    "impact": ("Ударный", "Барический", "Турбо", "Взрывной", "Пиковый"),
+    "centrifuge": ("Вихревой", "Орбитальный", "Спиральный", "Роторный", "Закрут"),
 }
 
 _SAME_PAIR_BASE: dict[Condition, tuple[str, ...]] = {
-    "gentle": ("Монолит", "Конденсат", "Сгусток", "Изомер", "Кластер"),
-    "impact": ("Сверхдавление", "Квант", "Алголит", "Сверхядро", "Ударник"),
-    "centrifuge": ("Турбулент", "Вихреядро", "Ротолит", "Гирокристалл", "Аттрактор"),
+    "gentle": ("Монолит", "Конденсат", "Сгусток", "Компот", "Кластер"),
+    "impact": ("Сверхдавление", "Квант", "Бабах", "Сверхядро", "Кранч"),
+    "centrifuge": ("Турбулент", "Вихреядро", "Ротолит", "Миксер", "Аттрактор"),
 }
 
 _FALLBACK_ROOTS: tuple[str, ...] = (
@@ -61,19 +67,19 @@ _FALLBACK_ROOTS: tuple[str, ...] = (
 
 _FLAVORS: dict[Condition, tuple[str, ...]] = {
     "gentle": (
-        "Тихое слияние полей в камере реактора.",
-        "Устойчивый продукт мягкого синтеза.",
-        "Спокойная рекомбинация частиц без перегрева.",
+        "Тихо сварилось, пока никто не звал безопасников.",
+        "Побочный эффект подозрительно мирного синтеза.",
+        "Слиплось мягко, но всё равно просит кофе и отпуск.",
     ),
     "impact": (
-        "Рождено на пике кинетического удара.",
-        "Сжато импульсом высокого давления.",
-        "Сверхплотная фаза после жёсткого столкновения.",
+        "Получено методом научного тыка со всей дури.",
+        "Соседи по колбе до сих пор приходят в себя.",
+        "Сжато до хруста — физика сделала вид, что не видела.",
     ),
     "centrifuge": (
-        "Закручено в стабильное состояние полем Вихря.",
-        "Отсеяно центробежным резонансом в ядре.",
-        "Рождено в спиральном потоке коллайдера.",
+        "Закручено так, что даже дедлайн потерял ориентацию.",
+        "Центробежный блендер превратил это в нечто спорное.",
+        "Выжило в Вихре и теперь требует уважения.",
     ),
 }
 
@@ -86,6 +92,105 @@ _KNOWN_HEX_PALETTE: tuple[str, ...] = (
     "#FACC15",
     "#FB7185",
     "#34D399",
+)
+
+_SCAN_FALLBACK_POOL: tuple[tuple[str, dict[str, object]], ...] = (
+    (
+        "кружка кофе",
+        {
+            "id": "scan_desk_mug",
+            "name": "Кружка Джуна",
+            "code": "Mk",
+            "shape": "core",
+            "color_primary": "#D9A036",
+            "color_secondary": "#FEF3C7",
+            "behavior": "chain_spark",
+            "mass": 1.6,
+            "gravity_scale": 0.9,
+            "radius": 24,
+            "flavor": "Три слоя налёта держат весь проект на себе.",
+        },
+    ),
+    (
+        "клавиатура",
+        {
+            "id": "scan_mech_keys",
+            "name": "Сломанный Ctrl",
+            "code": "Kc",
+            "shape": "hex",
+            "color_primary": "#60A5FA",
+            "color_secondary": "#DBEAFE",
+            "behavior": "unstable",
+            "mass": 1.9,
+            "gravity_scale": 1.0,
+            "radius": 25,
+            "flavor": "Помнит каждую панику в три часа ночи.",
+        },
+    ),
+    (
+        "офисный кактус",
+        {
+            "id": "scan_desk_cactus",
+            "name": "Кактус Выживший",
+            "code": "Cx",
+            "shape": "star",
+            "color_primary": "#34D399",
+            "color_secondary": "#D1FAE5",
+            "behavior": "repel",
+            "mass": 1.4,
+            "gravity_scale": 0.8,
+            "radius": 23,
+            "flavor": "Не поливали с прошлого релиза, но он цветёт.",
+        },
+    ),
+    (
+        "зарядный кабель",
+        {
+            "id": "scan_tangled_wire",
+            "name": "Узел Проводов",
+            "code": "Pw",
+            "shape": "wave",
+            "color_primary": "#FACC15",
+            "color_secondary": "#FEF9C3",
+            "behavior": "chain_spark",
+            "mass": 0.9,
+            "gravity_scale": 0.6,
+            "radius": 21,
+            "flavor": "Сам завязался в кармане вопреки термодинамике.",
+        },
+    ),
+    (
+        "смартфон",
+        {
+            "id": "scan_doomscroll",
+            "name": "Кирпич Скролла",
+            "code": "Ph",
+            "shape": "orb",
+            "color_primary": "#A78BFA",
+            "color_secondary": "#EDE9FE",
+            "behavior": "gravity_well",
+            "mass": 1.5,
+            "gravity_scale": 0.9,
+            "radius": 23,
+            "flavor": "Притягивает внимание сильнее чёрной дыры.",
+        },
+    ),
+    (
+        "записка со стола",
+        {
+            "id": "scan_sticky_note",
+            "name": "Стикер Паники",
+            "code": "St",
+            "shape": "crystal",
+            "color_primary": "#FB7185",
+            "color_secondary": "#FFE4E6",
+            "behavior": "time_slow",
+            "mass": 0.5,
+            "gravity_scale": -0.2,
+            "radius": 20,
+            "flavor": "Написано «СРОЧНО», но дата стёрлась в прошлом году.",
+        },
+    ),
 )
 
 
@@ -108,6 +213,12 @@ def hsl_to_hex(h: float, s: float, l: float) -> str:
     return f"#{round(r * 255):02X}{round(g * 255):02X}{round(b * 255):02X}"
 
 
+def compute_resonance_bonus(score: int) -> int:
+    """Map judge score (0..100) to resonance bonus in [5, 25]."""
+    clamped = max(0, min(100, int(score)))
+    return max(5, min(25, 5 + round(clamped * 0.2)))
+
+
 def _blend_colors(
     color_a: str | None,
     color_b: str | None,
@@ -123,7 +234,6 @@ def _blend_colors(
     ha, sa, la = hex_to_hsl(color_a)
     hb, sb, lb = hex_to_hsl(color_b)
 
-    # Shortest circular interpolation on hue wheel.
     diff = ((hb - ha + 0.5) % 1.0) - 0.5
     condition_shift = {"gentle": 0.03, "impact": -0.05, "centrifuge": 0.08}[condition]
     h_out = (ha + diff * 0.5 + condition_shift) % 1.0
@@ -131,7 +241,9 @@ def _blend_colors(
     l_out = max(0.55, min(0.72, max(la, lb, 0.56)))
 
     primary = hsl_to_hex(h_out, s_out, l_out)
-    secondary = hsl_to_hex((h_out + 0.04) % 1.0, max(0.55, s_out * 0.8), min(0.92, l_out + 0.22))
+    secondary = hsl_to_hex(
+        (h_out + 0.04) % 1.0, max(0.55, s_out * 0.8), min(0.92, l_out + 0.22)
+    )
     return primary, secondary
 
 
@@ -143,7 +255,6 @@ def _extract_russian_stem(term: str, digest_byte: int) -> str:
     word = cleaned.split()[0]
     if len(word) <= 4:
         return word
-    # Trim common Russian inflectional endings for smoother compounding.
     trimmed = re.sub(r"(ия|ие|ый|ий|ой|ая|ое|ые|ов|ев|а|я|о|е|у|ю|ы|и|ь)$", "", word)
     return trimmed if len(trimmed) >= 3 else word[:4]
 
@@ -174,7 +285,6 @@ def _make_russian_name(
             target_stem = stem_b[:7] if digest[6] % 2 == 0 else stem_a[:7]
             candidate = f"{prefix} {target_stem}"
 
-    # Guarantee 2..22 chars and never equal to inputs or starting with 'Двойной'.
     candidate = " ".join(candidate.split())
     if len(candidate) > 22:
         candidate = candidate[:22].rstrip(" -")
@@ -214,7 +324,6 @@ def _pick_behavior(
     """Preserve active behaviors; never collapse two active inputs into 'neutral'."""
     active_inputs = [b for b in (behavior_a, behavior_b) if b is not None and b != "neutral"]
     if len(active_inputs) == 2:
-        # Both active: preserve one (biasing by condition so centrifuge/impact stay lively).
         idx = (digest[11] + (1 if condition == "impact" else 0)) % 2
         return active_inputs[idx]
     if len(active_inputs) == 1:
@@ -290,7 +399,7 @@ def generate_fallback_element(
         base_gravity = max(base_gravity, 0.3)
     gravity_scale = round(max(-0.5, min(1.5, base_gravity)), 2)
 
-    radius = 20 + (digest[13] % 11)  # 20..30, strictly within [18, 34]
+    radius = 20 + (digest[13] % 11)
     flavor = _FLAVORS[condition][digest[14] % len(_FLAVORS[condition])]
     element_id = f"fb_{digest[:6].hex()}"
 
@@ -307,3 +416,74 @@ def generate_fallback_element(
         radius=radius,
         flavor=flavor[:64],
     )
+
+
+def generate_fallback_verdict(
+    order_id: str,
+    order_text: str,
+    element_name: str,
+    behavior: ElementBehavior,
+    flavor: str = "",
+    condition: Condition | None = None,
+) -> tuple[int, str, JudgeReactionTag, int]:
+    """Deterministically score and roast a submitted element for a Quantum Order."""
+    seed = f"{normalize_text(order_id)}|{normalize_text(element_name)}|{behavior}|{condition or 'none'}"
+    digest = hashlib.sha256(seed.encode("utf-8")).digest()
+
+    order_words = {
+        w[:4]
+        for w in re.findall(r"[а-яa-z0-9]{4,}", normalize_text(order_text))
+    }
+    elem_words = {
+        w[:4]
+        for w in re.findall(r"[а-яa-z0-9]{4,}", normalize_text(f"{element_name} {flavor}"))
+    }
+    overlap = len(order_words & elem_words)
+
+    score = 42 + (digest[0] % 44) + min(14, overlap * 10)
+    if behavior in ("unstable", "chain_spark") and condition == "impact":
+        score += 5
+    elif behavior in ("gravity_well", "time_slow"):
+        score += 4
+    score = max(12, min(97, score))
+
+    if score >= 82:
+        tag: JudgeReactionTag = (
+            "chaotic" if behavior in ("unstable", "chain_spark") and digest[1] % 2 == 0 else "genius"
+        )
+    elif behavior in ("unstable", "chain_spark", "repel") or score >= 62:
+        tag = "chaotic"
+    elif score <= 34:
+        tag = "disaster"
+    else:
+        tag = "meh"
+
+    clean_name = " ".join(element_name.strip().split())[:22]
+    short_name = (clean_name[0].upper() + clean_name[1:]) if clean_name else "Нечто"
+    templates: dict[JudgeReactionTag, tuple[str, ...]] = {
+        "genius": (
+            f"«{short_name}» закрывает заказ раньше, чем заказчик опомнился!",
+            f"Безумие сработало: «{short_name}» — ровно то, что просила физика.",
+        ),
+        "chaotic": (
+            f"«{short_name}» чуть не разнёс прибор, но заказчик в полном восторге!",
+            f"Никто не просил так громко, зато «{short_name}» решил задачу.",
+        ),
+        "disaster": (
+            f"«{short_name}» устроил ЧП в колбе. Заказчик ушёл писать жалобу.",
+            f"Техника безопасности плачет от «{short_name}», но бонус начислен.",
+        ),
+        "meh": (
+            f"«{short_name}» — сомнительно, но под пиво и дедлайн сойдёт.",
+            f"Заказчик хмыкнул на «{short_name}», но квантовую квитанцию подписал.",
+        ),
+    }
+    verdict = templates[tag][digest[2] % len(templates[tag])][:140]
+    return score, verdict, tag, compute_resonance_bonus(score)
+
+
+def generate_scan_fallback(image_bytes: bytes) -> tuple[str, ElementModel]:
+    """Deterministically turn any photo payload into a valid V3 desk-item ElementModel."""
+    digest = hashlib.sha256(image_bytes).digest()
+    detected_object, raw_elem = _SCAN_FALLBACK_POOL[digest[0] % len(_SCAN_FALLBACK_POOL)]
+    return detected_object, ElementModel.model_validate(raw_elem)

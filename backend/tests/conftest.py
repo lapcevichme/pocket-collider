@@ -1,4 +1,4 @@
-"""Shared pytest fixtures for Pocket Collider backend tests."""
+"""Shared pytest fixtures for Pocket Collider V3 backend tests."""
 
 from __future__ import annotations
 
@@ -27,11 +27,13 @@ def make_settings(tmp_path: Path) -> Callable[..., Settings]:
     def _factory(**overrides: Any) -> Settings:
         defaults: dict[str, Any] = {
             "openrouter_api_key": "test-openrouter-key",
-            "openrouter_model": "google/gemini-2.5-flash-lite",
+            "openrouter_model": "deepseek/deepseek-v4.1-flash",
             "openrouter_fallback_models": (
+                "deepseek/deepseek-v4.1-flash-1017",
                 "google/gemini-3.1-flash-lite",
-                "deepseek/deepseek-v4.1-flash",
             ),
+            "openrouter_vision_model": "google/gemini-3.1-flash-lite",
+            "openrouter_vision_fallback_models": ("deepseek/deepseek-v4.1-flash",),
             "openrouter_http_referer": "https://pocket-collider.local",
             "openrouter_app_title": "Pocket Collider",
             "db_path": tmp_path / "collider.db",
@@ -39,9 +41,11 @@ def make_settings(tmp_path: Path) -> Callable[..., Settings]:
             "element_schema_path": REPO_ROOT / "shared" / "element.schema.json",
             "rate_limit_per_min": 30,
             "daily_token_budget": 200_000,
-            "llm_timeout_sec": 3.2,
+            "llm_timeout_sec": 3.5,
+            "vision_timeout_sec": 7.5,
             "llm_max_tokens": 160,
             "llm_temperature": 0.7,
+            "cache_namespace": "v3",
             "cors_allow_origins": ("*",),
         }
         defaults.update(overrides)

@@ -1,7 +1,8 @@
-"""OpenRouter async client with strict JSON Schema output and quality/anti-dupe validator."""
+"""OpenRouter async client for comedy /react, /judge, and Vision /scan with strict JSON Schema."""
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import re
@@ -13,8 +14,8 @@ import httpx
 import jsonschema
 
 from app.config import Settings
-from app.fallback import hex_to_hsl
-from app.models import Condition, ElementModel
+from app.fallback import hex_to_hsl, hsl_to_hex
+from app.models import Condition, ElementBehavior, ElementModel, JudgeReactionTag
 from app.normalize import normalize_text
 
 logger = logging.getLogger(__name__)
@@ -25,24 +26,65 @@ _CYRILLIC_RE = re.compile(r"[а-яА-ЯёЁ]")
 _MIN_PRIMARY_LIGHTNESS = 0.45
 
 _CONDITION_DESCRIPTIONS: dict[Condition, str] = {
-    "gentle": "мягкое слияние (спокойная реакция, кристаллы, сплавы, газы, поля)",
-    "impact": "кинетический удар на высокой скорости (сверхдавление, плазма, взрыв, молния)",
-    "centrifuge": "центрифуга «Вихрь» (орбиты, гравитация, расслоение, вихревые структуры)",
+    "gentle": "мягкое слияние (мирный микс, напиток, уют, мемный гибрид, спокойная алхимия)",
+    "impact": "удар на полной скорости (экстрим, паника, взрыв, абсурд, кранч)",
+    "centrifuge": "вихрь-центрифуга (космический замес, турбо-спираль, орбиты, хаос)",
 }
 
 _SYSTEM_PROMPT = (
-    "Ты — квантово-алхимический реактор Pocket Collider. "
-    "Объедини два входных элемента A и B с учётом физического режима столкновения и верни строго JSON по схеме.\n"
+    "Ты — дерзкий, саркастичный карманный квантово-алхимический реактор Pocket Collider V3 "
+    "в стиле Teenage Engineering / Braun. "
+    "Скрести два элемента A и B с учётом режима столкновения и верни строго JSON по схеме.\n"
     "Правила:\n"
-    "1) name: яркое русское название (1–2 слова, с заглавной буквы, 2–22 символа). "
-    "ЗАПРЕЩЕНО использовать слово «Двойной»/«Двойная»/«Двойное» и ЗАПРЕЩЕНО повторять входные названия.\n"
+    "1) name: смешное, яркое или узнаваемое русское название (1–2 слова, с заглавной буквы, 2–22 символа) — "
+    "быт, кофе, айти, мемы, безумная физика (например: «Эспрессо», «Выгорание», «Баг в проде», «Кот Шрёдингера»). "
+    "ЗАПРЕЩЕНЫ унылые склейки вроде «Аквауглерод»/«Гидрокарбон», ЗАПРЕЩЕНО слово «Двойной»/«Двойная»/«Двойное» и повтор входов.\n"
     "2) id: ASCII snake_case (2–32 символа, ^[a-z0-9_]{2,32}$).\n"
     "3) code: 1–3 латинских символа в стиле таблицы Менделеева (^[A-Z][a-zA-Z0-9]{0,2}$).\n"
     "4) behavior: одно из [neutral, gravity_well, repel, orbit, unstable, chain_spark, time_slow]. "
     "Если оба входных элемента имеют активное (не neutral) поведение, результат ОБЯЗАН иметь активное (не neutral) поведение.\n"
-    "5) color_primary и color_secondary: яркие #RRGGBB цвета, хорошо видимые на тёмном фоне (высокая яркость).\n"
+    "5) color_primary и color_secondary: сочные яркие #RRGGBB цвета (высокая яркость), отлично читаемые на тёмном корпусе #121210.\n"
     "6) mass (0.3..4.0), gravity_scale (-0.5..1.5), radius (целое 18..34).\n"
-    "7) flavor: остроумная или научпоп-подпись на русском до 7 слов (максимум 64 символа)."
+    "7) flavor: едкая, смешная однострочная шутка на русском (до 7 слов, строго <= 64 символов) для тоста на экране."
+)
+
+_JUDGE_SYSTEM_PROMPT = (
+    "Ты — язвительный Квантовый Судья в игре Pocket Collider V3. "
+    "Игрок сдал синтезированный элемент под безумный запрос заказчика. "
+    "Оцени, насколько смешно, изобретательно или катастрофично это решает заказ, и верни строго JSON по схеме.\n"
+    "Правила:\n"
+    "1) score: целое 0..100 (не жадничай за смешные и неожиданные решения, но громи откровенный провал).\n"
+    "2) reaction_tag: одно из [genius, chaotic, disaster, meh].\n"
+    "3) verdict: короткая, едкая шутка-вердикт на русском (<= 140 символов) с реакцией заказчика и прибора."
+)
+
+_SCAN_SYSTEM_PROMPT = (
+    "Ты — Vision-сканер карманного квантового реактора Pocket Collider V3. "
+    "Рассмотри реальный предмет на фото со стола/вокруг пользователя и преврати его в игровой элемент реактора.\n"
+    "Верни строго JSON {detected_object, element} по схеме:\n"
+    "1) detected_object: что именно на фото (1–3 слова по-русски, <= 64 символов).\n"
+    "2) element: полностью по схеме элемента — весёлое русское name (2–22 символа), ASCII id и code, "
+    "подходящее physics behavior, яркие цвета #RRGGBB под тёмный корпус #121210, "
+    "и едкий смешной русский flavor (<= 64 символов) про этот предмет со стола!"
+)
+
+_JUDGE_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "required": ["score", "verdict", "reaction_tag"],
+    "additionalProperties": False,
+    "properties": {
+        "score": {"type": "integer", "minimum": 0, "maximum": 100},
+        "verdict": {"type": "string", "minLength": 4, "maxLength": 140},
+        "reaction_tag": {
+            "type": "string",
+            "enum": ["genius", "chaotic", "disaster", "meh"],
+        },
+    },
+}
+
+_VALID_TAGS: frozenset[str] = frozenset({"genius", "chaotic", "disaster", "meh"})
+_BANNED_FILLER_NAMES: frozenset[str] = frozenset(
+    {"аквауглерод", "гидроуглерод", "гидрокарбон", "термоуглерод", "пироуглерод"}
 )
 
 
@@ -53,6 +95,23 @@ class TokenUsage:
     prompt_tokens: int
     completion_tokens: int
     total_tokens: int
+
+
+@dataclass(frozen=True)
+class JudgeLlmResult:
+    """Validated judge verdict returned by OpenRouter."""
+
+    score: int
+    verdict: str
+    reaction_tag: JudgeReactionTag
+
+
+@dataclass(frozen=True)
+class ScanLlmResult:
+    """Validated Vision scan result returned by OpenRouter."""
+
+    detected_object: str
+    element: ElementModel
 
 
 def load_element_schema(schema_path: Path) -> dict[str, Any]:
@@ -77,6 +136,36 @@ def build_response_format(element_schema: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def build_scan_response_format(element_schema: dict[str, Any]) -> dict[str, Any]:
+    """Build OpenRouter strict json_schema response_format for Vision /scan."""
+    strict_element = {
+        k: v
+        for k, v in element_schema.items()
+        if k not in ("$schema", "$id")
+    }
+    scan_schema: dict[str, Any] = {
+        "type": "object",
+        "required": ["detected_object", "element"],
+        "additionalProperties": False,
+        "properties": {
+            "detected_object": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 64,
+            },
+            "element": strict_element,
+        },
+    }
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "pocket_collider_scan",
+            "strict": True,
+            "schema": scan_schema,
+        },
+    }
+
+
 def _strip_code_fences(raw_text: str) -> str:
     text = raw_text.strip()
     if text.startswith("```"):
@@ -89,6 +178,14 @@ def _strip_code_fences(raw_text: str) -> str:
     return text
 
 
+def _dedupe_models(primary: str, fallbacks: tuple[str, ...]) -> list[str]:
+    models = [primary] if primary else []
+    for fb in fallbacks:
+        if fb and fb not in models:
+            models.append(fb)
+    return models
+
+
 def validate_llm_element(
     candidate: dict[str, Any],
     input_a_norm: str,
@@ -97,7 +194,7 @@ def validate_llm_element(
     elem_b: ElementModel | None,
     element_schema: dict[str, Any],
 ) -> tuple[ElementModel | None, str | None]:
-    """Validate an LLM element dict against JSON Schema and domain quality rules."""
+    """Validate an LLM element dict against JSON Schema and V3 quality rules."""
     try:
         jsonschema.validate(instance=candidate, schema=element_schema)
         model = ElementModel.model_validate(candidate)
@@ -114,6 +211,9 @@ def validate_llm_element(
         "двойное",
     ):
         return None, "banned_double_prefix"
+
+    if name_norm in _BANNED_FILLER_NAMES:
+        return None, "banned_dry_filler"
 
     if name_norm in (input_a_norm, input_b_norm):
         return None, "input_name_echo"
@@ -138,7 +238,7 @@ def validate_llm_element(
 
 
 class OpenRouterSynthClient:
-    """Async OpenRouter synthesis client reusing a shared httpx.AsyncClient."""
+    """Async OpenRouter client for /react, /judge, and Vision /scan."""
 
     def __init__(
         self,
@@ -150,6 +250,15 @@ class OpenRouterSynthClient:
         self.settings = settings
         self.element_schema = element_schema
         self.response_format = build_response_format(element_schema)
+        self.scan_response_format = build_scan_response_format(element_schema)
+        self.judge_response_format: dict[str, Any] = {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "pocket_collider_judge",
+                "strict": True,
+                "schema": _JUDGE_JSON_SCHEMA,
+            },
+        }
 
     def _build_user_prompt(
         self,
@@ -165,7 +274,7 @@ class OpenRouterSynthClient:
             f"A: {a_label} (behavior={beh_a})\n"
             f"B: {b_label} (behavior={beh_b})\n"
             f"Режим: {condition} — {_CONDITION_DESCRIPTIONS[condition]}\n"
-            "Синтезируй новый элемент:"
+            "Синтезируй смешной и живой элемент:"
         )
 
     def _build_payload(
@@ -176,11 +285,10 @@ class OpenRouterSynthClient:
         elem_a: ElementModel | None,
         elem_b: ElementModel | None,
     ) -> dict[str, Any]:
-        models = [self.settings.openrouter_model]
-        for fb in self.settings.openrouter_fallback_models:
-            if fb and fb not in models:
-                models.append(fb)
-
+        models = _dedupe_models(
+            self.settings.openrouter_model,
+            self.settings.openrouter_fallback_models,
+        )
         payload: dict[str, Any] = {
             "model": self.settings.openrouter_model,
             "messages": [
@@ -202,21 +310,15 @@ class OpenRouterSynthClient:
             payload["models"] = models
         return payload
 
-    async def synthesize(
+    async def _post_openrouter(
         self,
-        a_label: str,
-        b_label: str,
-        input_a_norm: str,
-        input_b_norm: str,
-        condition: Condition,
-        elem_a: ElementModel | None,
-        elem_b: ElementModel | None,
-    ) -> tuple[ElementModel | None, TokenUsage | None]:
-        """Call OpenRouter and validate the generated element; returns (None, usage) on any error."""
+        payload: dict[str, Any],
+        timeout_sec: float,
+    ) -> tuple[dict[str, Any] | None, TokenUsage | None]:
+        """Send an OpenRouter chat completion request and parse JSON object content."""
         if not self.settings.openrouter_api_key:
             return None, None
 
-        payload = self._build_payload(a_label, b_label, condition, elem_a, elem_b)
         headers = {
             "Authorization": f"Bearer {self.settings.openrouter_api_key}",
             "Content-Type": "application/json",
@@ -229,7 +331,7 @@ class OpenRouterSynthClient:
                 OPENROUTER_CHAT_URL,
                 json=payload,
                 headers=headers,
-                timeout=self.settings.llm_timeout_sec,
+                timeout=timeout_sec,
             )
         except httpx.HTTPError as exc:
             logger.warning("OpenRouter HTTP error: %s", exc)
@@ -282,6 +384,24 @@ class OpenRouterSynthClient:
             logger.warning("OpenRouter content is not a JSON object")
             return None, usage
 
+        return parsed, usage
+
+    async def synthesize(
+        self,
+        a_label: str,
+        b_label: str,
+        input_a_norm: str,
+        input_b_norm: str,
+        condition: Condition,
+        elem_a: ElementModel | None,
+        elem_b: ElementModel | None,
+    ) -> tuple[ElementModel | None, TokenUsage | None]:
+        """Call OpenRouter and validate the generated element; returns (None, usage) on any error."""
+        payload = self._build_payload(a_label, b_label, condition, elem_a, elem_b)
+        parsed, usage = await self._post_openrouter(payload, self.settings.llm_timeout_sec)
+        if parsed is None:
+            return None, usage
+
         model, reject_reason = validate_llm_element(
             parsed,
             input_a_norm=input_a_norm,
@@ -295,3 +415,132 @@ class OpenRouterSynthClient:
             return None, usage
 
         return model, usage
+
+    async def judge_order(
+        self,
+        order_id: str,
+        order_text: str,
+        element_name: str,
+        behavior: ElementBehavior,
+        flavor: str,
+        condition: Condition | None = None,
+    ) -> tuple[JudgeLlmResult | None, TokenUsage | None]:
+        """Call OpenRouter to roast/score a Quantum Order submission."""
+        models = _dedupe_models(
+            self.settings.openrouter_model,
+            self.settings.openrouter_fallback_models,
+        )
+        user_prompt = (
+            f"Заказ ({order_id}): {order_text}\n"
+            f"Сданный элемент: {element_name} (behavior={behavior})\n"
+            f"Описание элемента: {flavor or 'нет'}\n"
+            f"Режим синтеза: {condition or 'не указан'}\n"
+            "Вынеси вердикт:"
+        )
+        payload: dict[str, Any] = {
+            "model": self.settings.openrouter_model,
+            "messages": [
+                {"role": "system", "content": _JUDGE_SYSTEM_PROMPT},
+                {"role": "user", "content": user_prompt},
+            ],
+            "temperature": max(0.7, self.settings.llm_temperature),
+            "max_tokens": 180,
+            "reasoning": {"enabled": False},
+            "provider": {"require_parameters": True, "allow_fallbacks": True},
+            "response_format": self.judge_response_format,
+        }
+        if len(models) > 1:
+            payload["models"] = models
+
+        parsed, usage = await self._post_openrouter(payload, self.settings.llm_timeout_sec)
+        if parsed is None:
+            return None, usage
+
+        try:
+            jsonschema.validate(instance=parsed, schema=_JUDGE_JSON_SCHEMA)
+            score = int(parsed["score"])
+            verdict = str(parsed["verdict"]).strip()
+            reaction_tag = str(parsed["reaction_tag"])
+        except Exception as exc:
+            logger.info("Judge LLM output rejected: %s", exc)
+            return None, usage
+
+        if reaction_tag not in _VALID_TAGS or not _CYRILLIC_RE.search(verdict):
+            return None, usage
+
+        return (
+            JudgeLlmResult(
+                score=max(0, min(100, score)),
+                verdict=verdict[:140],
+                reaction_tag=reaction_tag,  # type: ignore[arg-type]
+            ),
+            usage,
+        )
+
+    async def scan_photo(
+        self,
+        image_bytes: bytes,
+        mime_type: str = "image/jpeg",
+    ) -> tuple[ScanLlmResult | None, TokenUsage | None]:
+        """Call OpenRouter Vision LLM to convert a desk photo into a valid ElementModel."""
+        models = _dedupe_models(
+            self.settings.openrouter_vision_model,
+            self.settings.openrouter_vision_fallback_models,
+        )
+        b64 = base64.b64encode(image_bytes).decode("ascii")
+        payload: dict[str, Any] = {
+            "model": self.settings.openrouter_vision_model,
+            "messages": [
+                {"role": "system", "content": _SCAN_SYSTEM_PROMPT},
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": "Определи главный предмет на фото и преврати его в элемент реактора:",
+                        },
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": f"data:{mime_type};base64,{b64}"},
+                        },
+                    ],
+                },
+            ],
+            "temperature": self.settings.llm_temperature,
+            "max_tokens": 240,
+            "reasoning": {"enabled": False},
+            "provider": {"require_parameters": True, "allow_fallbacks": True},
+            "response_format": self.scan_response_format,
+        }
+        if len(models) > 1:
+            payload["models"] = models
+
+        parsed, usage = await self._post_openrouter(payload, self.settings.vision_timeout_sec)
+        if parsed is None:
+            return None, usage
+
+        detected_raw = parsed.get("detected_object")
+        elem_raw = parsed.get("element")
+        if not isinstance(detected_raw, str) or not isinstance(elem_raw, dict):
+            return None, usage
+
+        detected = " ".join(detected_raw.strip().split())[:64]
+        if len(detected) < 2:
+            return None, usage
+
+        try:
+            jsonschema.validate(instance=elem_raw, schema=self.element_schema)
+            elem = ElementModel.model_validate(elem_raw)
+        except Exception as exc:
+            logger.info("Vision LLM element rejected by schema: %s", exc)
+            return None, usage
+
+        if not _CYRILLIC_RE.search(elem.name):
+            return None, usage
+
+        h, s, lightness = hex_to_hsl(elem.color_primary)
+        if lightness < _MIN_PRIMARY_LIGHTNESS:
+            bright_primary = hsl_to_hex(h, max(0.55, s), 0.56)
+            elem = elem.model_copy(update={"color_primary": bright_primary})
+
+        return ScanLlmResult(detected_object=detected, element=elem), usage

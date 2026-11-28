@@ -1,4 +1,4 @@
-"""SQLite WAL persistence layer for elements, cached recipes, synonyms, and daily token usage."""
+"""SQLite WAL persistence layer for elements, namespaced cached recipes, synonyms, and daily token usage."""
 
 from __future__ import annotations
 
@@ -12,19 +12,27 @@ from app.normalize import canonical_pair_key, normalize_text
 
 
 class ColliderDB:
-    """Thread-safe SQLite (WAL) repository for Pocket Collider."""
+    """Thread-safe SQLite (WAL) repository for Pocket Collider with versioned recipe cache."""
 
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self, db_path: Path, cache_namespace: str = "v3") -> None:
         self.db_path = db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.cache_namespace = (cache_namespace or "v3").strip()
+        self._recipe_prefix = f"{self.cache_namespace}:"
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self.synonyms: dict[str, str] = {}
         self.id_to_name: dict[str, str] = {}
 
+    def _namespaced_key(self, recipe_key: str) -> str:
+        """Ensure recipe_key is prefixed with '<cache_namespace>:'."""
+        if recipe_key.startswith(self._recipe_prefix):
+            return recipe_key
+        return f"{self._recipe_prefix}{recipe_key}"
+
     def init_schema(self) -> None:
-        """Enable WAL mode and create tables and indexes if absent."""
+        """Enable WAL mode, create tables/indexes if absent, and migrate legacy V2 schemas."""
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL;")
             self._conn.execute("PRAGMA synchronous=NORMAL;")
@@ -47,6 +55,7 @@ class ColliderDB:
                     radius INTEGER NOT NULL,
                     flavor TEXT NOT NULL,
                     source TEXT NOT NULL DEFAULT 'seed',
+                    namespace TEXT NOT NULL DEFAULT 'v3',
                     created_at TEXT NOT NULL DEFAULT (datetime('now'))
                 );
 
@@ -78,11 +87,25 @@ class ColliderDB:
                 );
                 """
             )
+
+            # Migrate pre-V3 elements table on persistent volumes without shadowing V3.
+            columns = {
+                row["name"]
+                for row in self._conn.execute("PRAGMA table_info(elements)").fetchall()
+            }
+            if "namespace" not in columns:
+                self._conn.execute(
+                    "ALTER TABLE elements ADD COLUMN namespace TEXT NOT NULL DEFAULT 'v2'"
+                )
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_elements_namespace ON elements(namespace)"
+            )
+
             self._conn.commit()
             self._reload_lookups_locked()
 
     def _reload_lookups_locked(self) -> None:
-        """Refresh in-memory synonyms and id->name lookup maps from SQLite."""
+        """Refresh in-memory synonyms and active-namespace id->name lookup maps from SQLite."""
         syn_rows = self._conn.execute(
             "SELECT alias, canonical FROM synonyms"
         ).fetchall()
@@ -92,14 +115,15 @@ class ColliderDB:
         }
 
         elem_rows = self._conn.execute(
-            "SELECT id, name_norm FROM elements"
+            "SELECT id, name_norm FROM elements WHERE namespace = ?",
+            (self.cache_namespace,),
         ).fetchall()
         self.id_to_name = {
             normalize_text(row["id"]): row["name_norm"] for row in elem_rows
         }
 
     def seed_from_json(self, seed_path: Path) -> None:
-        """Idempotently load elements, synonyms, and seed recipes from seed_graph.json."""
+        """Idempotently load elements, synonyms, and namespaced seed recipes from seed_graph.json."""
         if not seed_path.is_file():
             return
 
@@ -116,8 +140,8 @@ class ColliderDB:
                     INSERT INTO elements (
                         id, name, name_norm, code, shape,
                         color_primary, color_secondary, behavior,
-                        mass, gravity_scale, radius, flavor, source
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'seed')
+                        mass, gravity_scale, radius, flavor, source, namespace
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'seed', ?)
                     ON CONFLICT(id) DO UPDATE SET
                         name = excluded.name,
                         name_norm = excluded.name_norm,
@@ -129,8 +153,9 @@ class ColliderDB:
                         mass = excluded.mass,
                         gravity_scale = excluded.gravity_scale,
                         radius = excluded.radius,
-                        flavor = excluded.flavor
-                    WHERE elements.source = 'seed'
+                        flavor = excluded.flavor,
+                        source = 'seed',
+                        namespace = excluded.namespace
                     """,
                     (
                         elem.id,
@@ -145,9 +170,12 @@ class ColliderDB:
                         elem.gravity_scale,
                         elem.radius,
                         elem.flavor,
+                        self.cache_namespace,
                     ),
                 )
 
+            # Sync synonyms cleanly to the active seed_graph.json.
+            self._conn.execute("DELETE FROM synonyms")
             for alias, canonical in synonyms_raw.items():
                 alias_norm = normalize_text(alias)
                 canon_norm = normalize_text(canonical)
@@ -178,6 +206,7 @@ class ColliderDB:
                     synonyms=self.synonyms,
                     id_to_name=self.id_to_name,
                 )
+                namespaced_key = self._namespaced_key(canonical_key)
                 first, second = sorted((a_part, b_part))
                 self._conn.execute(
                     """
@@ -186,10 +215,13 @@ class ColliderDB:
                         result_id, source, is_first_discovery
                     ) VALUES (?, ?, ?, ?, ?, 'seed', 0)
                     ON CONFLICT(recipe_key) DO UPDATE SET
+                        input_a = excluded.input_a,
+                        input_b = excluded.input_b,
+                        condition = excluded.condition,
                         result_id = excluded.result_id
                     WHERE recipes.source = 'seed'
                     """,
-                    (canonical_key, first, second, condition, result_id),
+                    (namespaced_key, first, second, condition, result_id),
                 )
 
     def _row_to_element(self, row: sqlite3.Row) -> ElementModel:
@@ -208,7 +240,8 @@ class ColliderDB:
         )
 
     def get_recipe(self, recipe_key: str) -> ElementModel | None:
-        """Fetch cached result element for a canonical recipe key."""
+        """Fetch cached result element for a canonical recipe key in the active namespace."""
+        namespaced = self._namespaced_key(recipe_key)
         with self._lock:
             row = self._conn.execute(
                 """
@@ -217,12 +250,12 @@ class ColliderDB:
                 JOIN elements e ON e.id = r.result_id
                 WHERE r.recipe_key = ?
                 """,
-                (recipe_key,),
+                (namespaced,),
             ).fetchone()
             return self._row_to_element(row) if row is not None else None
 
     def get_element_by_term(self, term: str) -> ElementModel | None:
-        """Look up an element by its id, Russian name, or synonym alias."""
+        """Look up an active-namespace element by its id, Russian name, or synonym alias."""
         norm = normalize_text(term)
         with self._lock:
             mapped_name = self.id_to_name.get(norm, norm)
@@ -230,10 +263,10 @@ class ColliderDB:
             row = self._conn.execute(
                 """
                 SELECT * FROM elements
-                WHERE id = ? OR name_norm = ?
+                WHERE namespace = ? AND (id = ? OR name_norm = ?)
                 LIMIT 1
                 """,
-                (norm, mapped_name),
+                (self.cache_namespace, norm, mapped_name),
             ).fetchone()
             return self._row_to_element(row) if row is not None else None
 
@@ -245,18 +278,19 @@ class ColliderDB:
         condition: Condition,
         element: ElementModel,
     ) -> tuple[ElementModel, bool]:
-        """Persist a validated LLM element and recipe; returns (element, is_first_discovery)."""
+        """Persist a validated LLM element and namespaced recipe; returns (element, is_first_discovery)."""
         name_norm = normalize_text(element.name)
         first, second = sorted((input_a, input_b))
+        namespaced = self._namespaced_key(recipe_key)
 
         with self._lock, self._conn:
             existing_row = self._conn.execute(
                 """
                 SELECT * FROM elements
-                WHERE id = ? OR name_norm = ?
+                WHERE namespace = ? AND (id = ? OR name_norm = ?)
                 LIMIT 1
                 """,
-                (element.id, name_norm),
+                (self.cache_namespace, element.id, name_norm),
             ).fetchone()
 
             if existing_row is not None:
@@ -268,8 +302,22 @@ class ColliderDB:
                     INSERT INTO elements (
                         id, name, name_norm, code, shape,
                         color_primary, color_secondary, behavior,
-                        mass, gravity_scale, radius, flavor, source
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'llm')
+                        mass, gravity_scale, radius, flavor, source, namespace
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'llm', ?)
+                    ON CONFLICT(id) DO UPDATE SET
+                        name = excluded.name,
+                        name_norm = excluded.name_norm,
+                        code = excluded.code,
+                        shape = excluded.shape,
+                        color_primary = excluded.color_primary,
+                        color_secondary = excluded.color_secondary,
+                        behavior = excluded.behavior,
+                        mass = excluded.mass,
+                        gravity_scale = excluded.gravity_scale,
+                        radius = excluded.radius,
+                        flavor = excluded.flavor,
+                        source = 'llm',
+                        namespace = excluded.namespace
                     """,
                     (
                         element.id,
@@ -284,6 +332,7 @@ class ColliderDB:
                         element.gravity_scale,
                         element.radius,
                         element.flavor,
+                        self.cache_namespace,
                     ),
                 )
                 self.id_to_name[normalize_text(element.id)] = name_norm
@@ -298,20 +347,26 @@ class ColliderDB:
                 ) VALUES (?, ?, ?, ?, ?, 'llm', ?)
                 ON CONFLICT(recipe_key) DO NOTHING
                 """,
-                (recipe_key, first, second, condition, saved_element.id, int(is_first)),
+                (namespaced, first, second, condition, saved_element.id, int(is_first)),
             )
             return saved_element, is_first
 
     def count_recipes(self) -> int:
-        """Return total cached/seeded recipes in SQLite."""
+        """Return total cached/seeded recipes in the active cache namespace."""
         with self._lock:
-            row = self._conn.execute("SELECT COUNT(*) AS cnt FROM recipes").fetchone()
+            row = self._conn.execute(
+                "SELECT COUNT(*) AS cnt FROM recipes WHERE substr(recipe_key, 1, ?) = ?",
+                (len(self._recipe_prefix), self._recipe_prefix),
+            ).fetchone()
             return int(row["cnt"]) if row is not None else 0
 
     def get_all_elements(self) -> list[ElementModel]:
-        """Return all stored elements ordered by creation."""
+        """Return all stored elements in the active namespace ordered by creation."""
         with self._lock:
-            rows = self._conn.execute("SELECT * FROM elements ORDER BY rowid ASC").fetchall()
+            rows = self._conn.execute(
+                "SELECT * FROM elements WHERE namespace = ? ORDER BY rowid ASC",
+                (self.cache_namespace,),
+            ).fetchall()
             return [self._row_to_element(row) for row in rows]
 
     def get_daily_usage(self, usage_date: str) -> int:

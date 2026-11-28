@@ -66,14 +66,14 @@ async def run_warmer(target: int, concurrency: int, smoke_count: int | None) -> 
         print("ERROR: OPENROUTER_API_KEY is not set in environment or backend/.env.", file=sys.stderr)
         return 1
 
-    db = ColliderDB(settings.db_path)
+    db = ColliderDB(settings.db_path, cache_namespace=settings.cache_namespace)
     db.init_schema()
     db.seed_from_json(settings.seed_graph_path)
     element_schema = load_element_schema(settings.element_schema_path)
     budget_guard = DailyBudgetGuard(db=db, daily_token_budget=settings.daily_token_budget)
 
     initial_count = db.count_recipes()
-    print(f"DB={settings.db_path} | initial_recipes={initial_count} | model={settings.openrouter_model}")
+    print(f"DB={settings.db_path} | ns={settings.cache_namespace} | initial_recipes={initial_count} | model={settings.openrouter_model}")
 
     latencies_ms: list[float] = []
     succeeded = 0
