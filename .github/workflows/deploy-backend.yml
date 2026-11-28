@@ -1,0 +1,51 @@
+name: Deploy Backend to Railway
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/**"
+      - "shared/element.schema.json"
+      - "app/data/seed_graph.json"
+      - ".github/workflows/deploy-backend.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-backend-production
+  cancel-in-progress: false
+
+jobs:
+  test-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Run backend pytest
+        working-directory: backend
+        run: |
+          uv sync --frozen --dev
+          uv run pytest -q
+
+      - name: Install Railway CLI
+        run: npm install -g @railway/cli
+
+      - name: Deploy collider-api to Railway
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: |
+          if [ -z "$RAILWAY_TOKEN" ]; then
+            echo "ERROR: RAILWAY_TOKEN secret is not configured in GitHub repository settings."
+            exit 1
+          fi
+          railway up --service collider-api --ci -m "CI deploy ${GITHUB_SHA::7}"
+
+      - name: Verify live health endpoint
+        run: |
+          curl -fsS https://collider-api-production.up.railway.app/api/v1/health
+          echo ""
