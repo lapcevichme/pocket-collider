@@ -8,8 +8,8 @@
 - **Этап `0–6 ч` (Gate 0.5 — Android 60fps-спайк):** **ЗАКРЫТ** (проверено на Google Pixel 8, 60 FPS).
 - **Этап `6–18 ч` (Ядро геймплея и физика):** **ЗАКРЫТ** (исправлен рассинхрон `Node2D.add()` / `updateBefore`, подтверждено на эмуляторе `Pixel_8_API_37` 59–60 FPS, `31/31` `[DBG_SYNC]`, `0` `[RESCUE]`, `128` `[ENTER]` в границах колбы).
 - **Этап `18–30 ч` (Сок, звук и UI):** **ЗАКРЫТ** (`tsc`, `30/30` доменных тестов, `lecodes compile`, `lecodes app sync android`, Debug APK собран и проверен на `Pixel_8_API_37`).
-- **Этап `30–48 ч` (V2 UX, геймдизайн и стабильность):** **ЗАКРЫТ НА ЭМУЛЯТОРЕ** (`39/39` доменных тестов, `tsc` PASS, `lecodes compile` 662 KB PASS, `Pixel_8_API_37`: `12/12` `[DBG_SYNC]`, `3/3` `[DBG_TOUCH]` `maxDrift=0.00`, `0` `[RESCUE]`, `54–62 FPS`, `0` крашей; хардверный прогон `onPause`/`onResume` на физическом Pixel 8 `3B291FDJH003AS` ожидает подключения по USB).
-- **Следующий этап:** Подключить Pixel 8 по USB для проверки `onPause`/`onResume` и `share()`, подключить live HTTPS backend (`BACKEND_API_URL`) при наличии VPS, публикация в LeStore + запись видео для Этапа 1.
+- **Этап `30–48 ч` (V2 UX, геймдизайн и стабильность):** **ЗАКРЫТ** (`39/39` доменных тестов, `tsc` PASS, `lecodes compile` 662 KB PASS, `Pixel_8_API_37` + физический `Pixel 8` `3B291FDJH003AS`: `[DBG_SYNC]` `spriteLocal=(0.0,0.0)`, `[DBG_MOTION]` калибровка, `onPause`/`onResume` без `SIGSEGV`, подключён live HTTPS backend на Railway).
+- **Следующий этап:** Ручной плейтест на Pixel 8 (визуал финальных спрайтов и звука, `share()`, авиарежим оффлайн-деградации), публикация в LeStore + запись видео для Этапа 1.
 
 ---
 
@@ -44,6 +44,8 @@
 - [x] **Инфраструктура, шаринг и фикс `onPause` SIGSEGV** ([collapse.ts](collapse.ts), [main.ts](main.ts)): в имплозии масштабируются только визуальные дочерние узлы (без `root.scale` на теле `Physics2D`), `shareCollapseCard` возвращает `Promise<boolean>` с логом `[SHARE] ok/err`, персистентный `clientId` (`pocket_collider_v1:client_id`) и условный `createLeCodesTransport`, старт `audio.startAmbient()` и флага `sceneOpened` внутри `scene.onOpen(...)` + защита `pause`/`resume` коллбэков (`try/catch`, `if (!sceneOpened) return`).
 - [x] **Проверка V2 на `Pixel_8_API_37`:** `39/39` доменных тестов (9 сьютов), `npx tsc --noEmit` PASS, `lecodes compile` (662 KB) PASS, `lecodes app sync android` (`676303` B `app.js`) + `./gradlew assembleDebug` PASS; по 9 скриншотам и логкату (`PID=4251`): `12/12` `[DBG_SYNC]` (`spriteLocal=(0.0,0.0)`), `3/3` `[DBG_TOUCH]` (`maxDrift=0.00`), `1` `[DBG_MOTION]`, `0` `[RESCUE]`, `33` `[ENTER]`, `54–62 FPS` (`60 FPS` стабильно), `0` крашей.
 
+- [x] **Проверка на физическом Pixel 8 (`3B291FDJH003AS`) и live Railway backend:** подключён `BACKEND_API_URL` (`https://collider-api-production.up.railway.app/api/v1`, `timeoutMs: API_DEFAULTS.TIMEOUT_MS`, `clientId` в `localStorage`) в [main.ts](../../main.ts); проверены `GET /api/v1/health` (`cached_recipes: 1533`, `llm_enabled: true`) и `POST /api/v1/react` (`source: "llm"` → `source: "cache"`); на Pixel 8 (`PID=5053`) подтверждены `[DBG_SYNC]`, `[DBG_MOTION]` и `onPause`/`onResume` (`KEYCODE_HOME` + возврат без `SIGSEGV`).
+
 ---
 
 ## Найденные проблемы и особенности LeCodes Android SDK (2.14.9)
@@ -66,6 +68,6 @@
 ## Следующие задачи (Backlog)
 
 ### Финальный релиз
-- [ ] Подключить физический Pixel 8 (`3B291FDJH003AS`) по USB: проверить `onPause`/`onResume` (`KEYCODE_HOME` + возврат без `SIGSEGV`) и нативный `share()`.
-- [ ] Опционально прописать постоянный `BACKEND_API_URL` (`https://...`) в `app/main.ts` для Tier 2 `createLeCodesTransport` (при отсутствии сети оффлайн Tier 1 + Tier 3 полностью автономны).
+- [x] Подключить физический Pixel 8 (`3B291FDJH003AS`) по USB: проверены `onPause`/`onResume` (`KEYCODE_HOME` + возврат без `SIGSEGV`), а также `[DBG_SYNC]` и `[DBG_MOTION]` (осталось вручную проверить `share()`, звук/спрайты и авиарежим).
+- [x] Прописать постоянный `BACKEND_API_URL` (`https://collider-api-production.up.railway.app/api/v1`) в `app/main.ts` для Tier 2 `createLeCodesTransport`.
 - [ ] Публикация в LeStore + проверка QR-кода на чистом устройстве + запись экранного видео для Этапа 1.

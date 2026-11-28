@@ -2,6 +2,7 @@
 // Note: All LeCodes SDK APIs are import-free globals. No top-level await.
 
 import {
+  API_DEFAULTS,
   createLeCodesTransport,
   generateClientId,
   PHYSICS_CONSTANTS,
@@ -14,7 +15,7 @@ import { ColliderGameSystem } from './src/runtime/colliderGame'
 import { MotionController } from './src/runtime/motion'
 import type { FontSet, SpriteAtlas } from './src/runtime/types'
 
-const BACKEND_API_URL: string | null = null
+const BACKEND_API_URL: string | null = 'https://collider-api-production.up.railway.app/api/v1'
 const interFamily = font('inter')
 
 function loadOrCreateClientId(): string {
@@ -100,7 +101,11 @@ async function main(): Promise<void> {
 
   const clientId = loadOrCreateClientId()
   const transport = BACKEND_API_URL
-    ? createLeCodesTransport({ baseUrl: BACKEND_API_URL, clientId })
+    ? createLeCodesTransport({
+        baseUrl: BACKEND_API_URL,
+        clientId,
+        timeoutMs: API_DEFAULTS.TIMEOUT_MS,
+      })
     : null
 
   const motion = new MotionController()
