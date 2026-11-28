@@ -1,6 +1,7 @@
 // Chamber geometry, static Physics2D walls, coordinate clamping, Camera2D shake, and HitStop.
 
 import { PHYSICS_CONSTANTS } from '../domain/constants'
+import { TE_THEME } from './theme'
 import type { ChamberBounds } from './types'
 
 const TOP_HUD_MARGIN_PX = 104
@@ -86,7 +87,7 @@ export function createChamberWalls(scene: Scene2D, bounds: ChamberBounds): Node2
 
   const frame = Path2D.roundRect([bounds.width, bounds.height], 24, {
     position: [centerX, centerY],
-    stroke: { width: 2, units: 'px', color: '#38BDF888' },
+    stroke: { width: 1.5, units: 'px', color: TE_THEME.border.chamberFrame },
   })
   frame.z = 1
 

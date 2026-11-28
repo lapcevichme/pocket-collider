@@ -1,4 +1,4 @@
-// UIModal overlays for Pocket Collider:
+// UIModal overlays for Pocket Collider (Teenage Engineering / Braun Pocket Instrument theme):
 // 1. Codex overlay (curated/fallback stats, 4 live quest coach steps, elements spawn list,
 //    starter mode triplet matrix + discovered formulas, 7 super-artifacts tracker)
 // 2. Collapse summary card (Super-Artifact progress X/7, share(), continue artifact hunt)
@@ -16,6 +16,7 @@ import {
   type ProgressionSnapshot,
   type SeedGraphData,
 } from '../domain/index'
+import { TE_THEME } from './theme'
 
 const CONDITION_LABELS_RU: Record<Condition, string> = {
   gentle: 'мягко',
@@ -81,11 +82,17 @@ export function createCodexModal(
   const getStats = (snap: ProgressionSnapshot): CuratedDiscoveryStats =>
     getCuratedDiscoveryStats(seed, snap)
 
-  const headerText = () => {
+  const headerTitle = () => {
     const snap = snapshotSig.value
-    if (!snap) return 'Кодекс'
+    if (!snap) return 'КОДЕКС'
     const stats = getStats(snap)
-    return `Кодекс: ${stats.curatedDiscovered}/${stats.curatedTotal} эл. • Рец. ${stats.formulasDiscovered}/${stats.recipesTotal} • Артефакты ${stats.artifactsUnlocked}/${stats.artifactsTotal}`
+    return `КОДЕКС · ${stats.curatedDiscovered}/${stats.curatedTotal} ЭЛ. · РЕЦ. ${stats.formulasDiscovered}/${stats.recipesTotal}`
+  }
+
+  const questCounter = () => {
+    const snap = snapshotSig.value
+    const done = snap ? snap.quests.filter((q) => q.completed).length : 0
+    return `ПРОТОКОЛ ${done}/4`
   }
 
   const artifactsTabText = () => {
@@ -113,17 +120,21 @@ export function createCodexModal(
   const elementsTabBtn = UIButton(
     UIText('Элементы').style({
       fontSize: 11,
-      color: '#FFFFFF',
       fontWeight: 'bold',
       textWrap: 'nowrap',
+      color: () => (activeTab.value === 'elements' ? TE_THEME.text.onSignal : TE_THEME.text.secondary),
     }),
   )
     .named('codex_tab_elements')
     .style({
-      backgroundColor: () => (activeTab.value === 'elements' ? '#2563EB' : '#1E293B'),
+      backgroundColor: () =>
+        activeTab.value === 'elements' ? TE_THEME.accent.signal : TE_THEME.bg.surface,
+      borderWidth: 1,
+      borderColor: () =>
+        activeTab.value === 'elements' ? TE_THEME.accent.signal : TE_THEME.border.hairline,
       paddingHorizontal: 8,
       paddingVertical: 7,
-      borderRadius: 8,
+      borderRadius: TE_THEME.radius.md,
       flexGrow: 1,
       justifyContent: 'center',
     })
@@ -132,17 +143,21 @@ export function createCodexModal(
   const formulasTabBtn = UIButton(
     UIText('Формулы').style({
       fontSize: 11,
-      color: '#FFFFFF',
       fontWeight: 'bold',
       textWrap: 'nowrap',
+      color: () => (activeTab.value === 'formulas' ? TE_THEME.text.onSignal : TE_THEME.text.secondary),
     }),
   )
     .named('codex_tab_formulas')
     .style({
-      backgroundColor: () => (activeTab.value === 'formulas' ? '#2563EB' : '#1E293B'),
+      backgroundColor: () =>
+        activeTab.value === 'formulas' ? TE_THEME.accent.signal : TE_THEME.bg.surface,
+      borderWidth: 1,
+      borderColor: () =>
+        activeTab.value === 'formulas' ? TE_THEME.accent.signal : TE_THEME.border.hairline,
       paddingHorizontal: 8,
       paddingVertical: 7,
-      borderRadius: 8,
+      borderRadius: TE_THEME.radius.md,
       flexGrow: 1,
       justifyContent: 'center',
     })
@@ -151,17 +166,21 @@ export function createCodexModal(
   const artifactsTabBtn = UIButton(
     UIText(artifactsTabText).style({
       fontSize: 11,
-      color: '#FFFFFF',
       fontWeight: 'bold',
       textWrap: 'nowrap',
+      color: () => (activeTab.value === 'artifacts' ? TE_THEME.text.onSignal : TE_THEME.text.secondary),
     }),
   )
     .named('codex_tab_artifacts')
     .style({
-      backgroundColor: () => (activeTab.value === 'artifacts' ? '#2563EB' : '#1E293B'),
+      backgroundColor: () =>
+        activeTab.value === 'artifacts' ? TE_THEME.accent.signal : TE_THEME.bg.surface,
+      borderWidth: 1,
+      borderColor: () =>
+        activeTab.value === 'artifacts' ? TE_THEME.accent.signal : TE_THEME.border.hairline,
       paddingHorizontal: 8,
       paddingVertical: 7,
-      borderRadius: 8,
+      borderRadius: TE_THEME.radius.md,
       flexGrow: 1,
       justifyContent: 'center',
     })
@@ -174,28 +193,35 @@ export function createCodexModal(
     return seed.quests.map((q) => {
       const step = getQuestCoachStep(q.id, seed, snap, flaskElements)
       if (step.isCompleted) {
-        return UIText(`✓ ${step.title} — ${step.hintText}`).style({
+        return UIText(`●  ${step.title} — ${step.hintText}`).style({
           fontSize: 10.5,
-          color: '#4ADE80',
+          color: TE_THEME.accent.phosphor,
           fontWeight: 'bold',
           textWrap: 'wrap',
         })
       }
       return UIColumn(
-        UIText(`○ ${step.title} (${step.stepLabel})`).style({
+        UIText(`○  ${step.title} (${step.stepLabel})`).style({
           fontSize: 11,
           fontWeight: 'bold',
-          color: '#E2E8F0',
+          color: TE_THEME.text.primary,
           textWrap: 'wrap',
         }),
         UIText(step.hintText).style({
           fontSize: 10,
-          color: '#94A3B8',
+          color: TE_THEME.text.secondary,
           textWrap: 'wrap',
         }),
       ).style({ gap: 1 })
     })
-  }).style({ gap: 4 })
+  }).style({
+    gap: 3,
+    backgroundColor: TE_THEME.bg.surface,
+    borderWidth: 1,
+    borderColor: TE_THEME.border.hairline,
+    borderRadius: TE_THEME.radius.md,
+    padding: 10,
+  })
 
   const renderElementsTab = (snap: ProgressionSnapshot): UINodeChild[] => {
     const sorted = collectSortedDiscoveredElements(snap)
@@ -207,22 +233,22 @@ export function createCodexModal(
           UIText(el.code).style({
             fontSize: 12,
             fontWeight: 'bold',
-            color: '#FFFFFF',
+            color: TE_THEME.text.onAccent,
           }),
         ).style({
           minWidth: 36,
           height: 36,
           paddingHorizontal: 6,
           backgroundColor: el.color_primary,
-          borderRadius: 8,
+          borderRadius: TE_THEME.radius.sm,
           flexShrink: 0,
         }),
         UIColumn(
           UIRow(
-            UIText(`${meta.icon} ${el.name} • ${meta.labelRu}`).style({
+            UIText(`${meta.icon} ${el.name} · ${meta.labelRu}`).style({
               fontSize: 12,
               fontWeight: 'bold',
-              color: '#F8FAFC',
+              color: TE_THEME.text.primary,
               flexShrink: 1,
               minWidth: 0,
               textWrap: 'wrap',
@@ -231,11 +257,11 @@ export function createCodexModal(
               ? UIText('~Изотоп').style({
                   fontSize: 9,
                   fontWeight: 'bold',
-                  color: '#CBD5E1',
-                  backgroundColor: '#334155',
+                  color: TE_THEME.text.secondary,
+                  backgroundColor: TE_THEME.bg.surfaceElevated,
                   paddingHorizontal: 5,
                   paddingVertical: 2,
-                  borderRadius: 6,
+                  borderRadius: TE_THEME.radius.sm,
                   flexShrink: 0,
                 })
               : null,
@@ -247,12 +273,12 @@ export function createCodexModal(
           }),
           UIText(meta.shortHintRu).style({
             fontSize: 10,
-            color: meta.accentColor,
+            color: TE_THEME.accent.phosphor,
             textWrap: 'wrap',
           }),
           UIText(el.flavor).style({
             fontSize: 10,
-            color: '#94A3B8',
+            color: TE_THEME.text.secondary,
             textWrap: 'wrap',
           }),
         ).style({
@@ -269,11 +295,11 @@ export function createCodexModal(
           justifyContent: 'flex-start',
           alignItems: 'center',
           gap: 10,
-          backgroundColor: isIsotope ? '#172033' : '#1E293B',
+          backgroundColor: isIsotope ? TE_THEME.bg.panelSubtle : TE_THEME.bg.surface,
           padding: 9,
-          borderRadius: 10,
+          borderRadius: TE_THEME.radius.md,
           borderWidth: 1,
-          borderColor: isIsotope ? '#475569' : el.color_primary,
+          borderColor: isIsotope ? TE_THEME.border.hairline : el.color_primary,
           $pressed: { opacity: 0.78 },
         })
         .onClick(() => {
@@ -295,7 +321,7 @@ export function createCodexModal(
       UIText('Тройки режимов (Мягко / Удар / Вихрь)').style({
         fontSize: 12,
         fontWeight: 'bold',
-        color: '#38BDF8',
+        color: TE_THEME.accent.amber,
         textWrap: 'wrap',
       }),
     ]
@@ -313,12 +339,22 @@ export function createCodexModal(
           `${row.aName} + ${row.bName} → мягко: ${gentleLabel} | удар: ${impactLabel} | вихрь: ${vortexLabel}`,
         ).style({
           fontSize: 11,
-          color: foundCount === 3 ? '#86EFAC' : foundCount > 0 ? '#E2E8F0' : '#94A3B8',
-          backgroundColor: '#1E293B',
+          color:
+            foundCount === 3
+              ? TE_THEME.accent.phosphor
+              : foundCount > 0
+                ? TE_THEME.text.primary
+                : TE_THEME.text.muted,
+          backgroundColor: TE_THEME.bg.surface,
           padding: 8,
-          borderRadius: 8,
+          borderRadius: TE_THEME.radius.md,
           borderWidth: 1,
-          borderColor: foundCount === 3 ? '#22C55E66' : foundCount > 0 ? '#38BDF866' : '#334155',
+          borderColor:
+            foundCount === 3
+              ? TE_THEME.accent.phosphor
+              : foundCount > 0
+                ? TE_THEME.border.strong
+                : TE_THEME.border.hairline,
           textWrap: 'wrap',
         }),
       )
@@ -328,16 +364,16 @@ export function createCodexModal(
       UIText(`Открытые формулы (${snap.formulas.length})`).style({
         fontSize: 12,
         fontWeight: 'bold',
-        color: '#F8FAFC',
+        color: TE_THEME.text.primary,
         marginTop: 4,
       }),
     )
 
     if (snap.formulas.length === 0) {
       nodes.push(
-        UIText('Пока нет открытых формул. Соедини два элемента в колбе!').style({
+        UIText('Журнал пуст — соедини два элемента в колбе.').style({
           fontSize: 11,
-          color: '#94A3B8',
+          color: TE_THEME.text.muted,
           textWrap: 'wrap',
         }),
       )
@@ -354,12 +390,14 @@ export function createCodexModal(
       const isotopeTag = resultEl && isFallbackElement(resultEl) ? ' (~Изотоп)' : ''
 
       nodes.push(
-        UIText(`${nameA} + ${nameB} (${condRu}) → ${nameR}${isotopeTag}`).style({
+        UIText(`${nameA} + ${nameB} [${condRu}] → ${nameR}${isotopeTag}`).style({
           fontSize: 11,
-          color: '#E2E8F0',
-          backgroundColor: '#1E293B',
+          color: TE_THEME.text.primary,
+          backgroundColor: TE_THEME.bg.surface,
+          borderWidth: 1,
+          borderColor: TE_THEME.border.hairline,
           padding: 8,
-          borderRadius: 8,
+          borderRadius: TE_THEME.radius.md,
           textWrap: 'wrap',
         }),
       )
@@ -381,28 +419,28 @@ export function createCodexModal(
           UIBox(
             UIText('🔒').style({
               fontSize: 14,
-              color: '#94A3B8',
+              color: TE_THEME.text.muted,
             }),
           ).style({
             minWidth: 36,
             height: 36,
-            backgroundColor: '#0F172A',
-            borderRadius: 10,
+            backgroundColor: TE_THEME.bg.panelSubtle,
+            borderRadius: TE_THEME.radius.md,
             borderWidth: 1,
-            borderColor: '#334155',
+            borderColor: TE_THEME.border.hairline,
             flexShrink: 0,
           }),
           UIColumn(
             UIText('🔒 ???').style({
               fontSize: 12,
               fontWeight: 'bold',
-              color: '#94A3B8',
+              color: TE_THEME.text.muted,
             }),
             UIText(
               `Наполни колбу элементами «${meta.icon} ${meta.labelRu}» и запусти Коллапс при 100%`,
             ).style({
               fontSize: 10,
-              color: '#CBD5E1',
+              color: TE_THEME.text.secondary,
               textWrap: 'wrap',
             }),
           ).style({
@@ -416,11 +454,11 @@ export function createCodexModal(
           .style({
             gap: 10,
             alignItems: 'center',
-            backgroundColor: '#111827',
+            backgroundColor: TE_THEME.bg.panelSubtle,
             padding: 9,
-            borderRadius: 10,
+            borderRadius: TE_THEME.radius.md,
             borderWidth: 1,
-            borderColor: '#334155',
+            borderColor: TE_THEME.border.hairline,
           })
       }
 
@@ -429,32 +467,32 @@ export function createCodexModal(
           UIText(a.code).style({
             fontSize: 12,
             fontWeight: 'bold',
-            color: '#FFFFFF',
+            color: TE_THEME.text.onAccent,
           }),
         ).style({
           minWidth: 36,
           height: 36,
           paddingHorizontal: 6,
           backgroundColor: a.color_primary,
-          borderRadius: 10,
+          borderRadius: TE_THEME.radius.md,
           flexShrink: 0,
         }),
         UIColumn(
           UIText(a.name).style({
             fontSize: 12,
             fontWeight: 'bold',
-            color: '#F8FAFC',
+            color: TE_THEME.text.primary,
             textWrap: 'wrap',
           }),
-          UIText(`${a.title} • ${meta.icon} ${meta.labelRu}`).style({
+          UIText(`${a.title} · ${meta.icon} ${meta.labelRu}`).style({
             fontSize: 10.5,
             fontWeight: 'bold',
-            color: a.color_secondary,
+            color: TE_THEME.accent.amber,
             textWrap: 'wrap',
           }),
           UIText(a.flavor).style({
             fontSize: 10,
-            color: '#CBD5E1',
+            color: TE_THEME.text.secondary,
             textWrap: 'wrap',
           }),
         ).style({
@@ -468,9 +506,9 @@ export function createCodexModal(
         .style({
           gap: 10,
           alignItems: 'center',
-          backgroundColor: '#1E293B',
+          backgroundColor: TE_THEME.bg.surface,
           padding: 9,
-          borderRadius: 10,
+          borderRadius: TE_THEME.radius.md,
           borderWidth: 1,
           borderColor: a.color_primary,
         })
@@ -498,18 +536,24 @@ export function createCodexModal(
   const spawnHintText = UIText(() => spawnHintSig.value ?? '').style({
     display: () => (spawnHintSig.value ? 'flex' : 'none'),
     fontSize: 10.5,
-    color: '#FACC15',
+    color: TE_THEME.accent.amber,
     textWrap: 'wrap',
   })
 
   const closeBtn = UIButton(
-    UIText('Закрыть').style({ fontSize: 13, color: '#FFFFFF', fontWeight: 'bold' }),
+    UIText('Закрыть').style({
+      fontSize: 13,
+      color: TE_THEME.text.primary,
+      fontWeight: 'bold',
+    }),
   )
     .named('codex_close')
     .style({
-      backgroundColor: '#334155',
+      backgroundColor: TE_THEME.bg.surfaceElevated,
+      borderWidth: 1,
+      borderColor: TE_THEME.border.strong,
       padding: 10,
-      borderRadius: 10,
+      borderRadius: TE_THEME.radius.md,
       justifyContent: 'center',
     })
     .onClick(() => {
@@ -518,13 +562,25 @@ export function createCodexModal(
       callbacks?.onClose?.()
     })
 
-  const modal = UIModal(
-    UIText(headerText).style({
-      fontSize: 13,
+  const headerRow = UIRow(
+    UIText(headerTitle).style({
+      fontSize: 12,
       fontWeight: 'bold',
-      color: '#F8FAFC',
+      color: TE_THEME.text.primary,
+      flexShrink: 1,
+      minWidth: 0,
       textWrap: 'wrap',
     }),
+    UIText(questCounter).style({
+      fontSize: 11,
+      fontWeight: 'bold',
+      color: TE_THEME.accent.phosphor,
+      flexShrink: 0,
+    }),
+  ).style({ gap: 10, alignItems: 'center', justifyContent: 'space-between' })
+
+  const modal = UIModal(
+    headerRow,
     questSummary,
     UIRow(elementsTabBtn, formulasTabBtn, artifactsTabBtn).style({ gap: 6 }),
     listBody,
@@ -537,8 +593,10 @@ export function createCodexModal(
       maxHeight: '90%',
       padding: 14,
       gap: 8,
-      borderRadius: 16,
-      backgroundColor: '#0F172AF2',
+      borderRadius: TE_THEME.radius.modal,
+      backgroundColor: TE_THEME.bg.modal,
+      borderWidth: 1,
+      borderColor: TE_THEME.border.strong,
     })
     .onDismiss(() => {
       spawnHintSig.value = null
@@ -577,16 +635,16 @@ export function createCollapseModal(callbacks: {
 
   const shareBtn = UIButton(
     UIText('Поделиться открыткой').style({
-      fontSize: 14,
-      color: '#FFFFFF',
+      fontSize: 13,
+      color: TE_THEME.text.onSignal,
       fontWeight: 'bold',
     }),
   )
     .named('btn_collapse_share')
     .style({
-      backgroundColor: '#7C3AED',
+      backgroundColor: TE_THEME.accent.signal,
       padding: 12,
-      borderRadius: 12,
+      borderRadius: TE_THEME.radius.md,
       justifyContent: 'center',
     })
     .onClick(() => {
@@ -597,7 +655,7 @@ export function createCollapseModal(callbacks: {
   const sandboxBtn = UIButton(
     UIText('Продолжить охоту за артефактами').style({
       fontSize: 13,
-      color: '#E2E8F0',
+      color: TE_THEME.text.primary,
       fontWeight: 'bold',
       textWrap: 'wrap',
       textAlign: 'center',
@@ -605,9 +663,11 @@ export function createCollapseModal(callbacks: {
   )
     .named('btn_collapse_sandbox')
     .style({
-      backgroundColor: '#1E293B',
+      backgroundColor: TE_THEME.bg.surface,
+      borderWidth: 1,
+      borderColor: TE_THEME.border.strong,
       padding: 11,
-      borderRadius: 12,
+      borderRadius: TE_THEME.radius.md,
       justifyContent: 'center',
     })
     .onClick(() => {
@@ -615,62 +675,75 @@ export function createCollapseModal(callbacks: {
       callbacks.onSandbox()
     })
 
-  const modal = UIModal(
-    UIText('КОЛЛАПС ЗАВЕРШЁН').style({
-      fontSize: 12,
-      fontWeight: 'bold',
-      color: '#38BDF8',
-    }),
+  const artifactCard = UIColumn(
     UIText(() => {
       const r = resultSig.value
-      return r ? `Артефакт ${r.snapshot.unlockedArtifacts.length}/${totalArtifacts}` : ''
+      return r ? `АРТЕФАКТ ${r.snapshot.unlockedArtifacts.length}/${totalArtifacts}` : ''
     }).style({
-      fontSize: 12,
+      fontSize: 11,
       fontWeight: 'bold',
-      color: '#FACC15',
+      color: TE_THEME.accent.amber,
     }),
     UIText(() => {
       const r = resultSig.value
-      return r ? `${r.artifact.code} • ${r.artifact.name}` : 'Супер-Артефакт'
+      return r ? `[ ${r.artifact.code} ]  ${r.artifact.name}` : 'Супер-Артефакт'
     }).style({
       fontSize: 20,
       fontWeight: 'bold',
-      color: '#F8FAFC',
+      color: TE_THEME.text.primary,
       textWrap: 'wrap',
     }),
     UIText(() => {
       const r = resultSig.value
-      return r ? `Титул: ${r.artifact.title}` : ''
+      return r ? `ТИТУЛ · ${r.artifact.title.toUpperCase()}` : ''
     }).style({
-      fontSize: 14,
-      color: '#C084FC',
+      fontSize: 12,
+      color: TE_THEME.accent.amber,
       fontWeight: 'bold',
       textWrap: 'wrap',
     }),
     UIText(() => resultSig.value?.artifact.flavor ?? '').style({
       fontSize: 12,
-      color: '#CBD5E1',
+      color: TE_THEME.text.secondary,
       textWrap: 'wrap',
     }),
+  ).style({
+    gap: 6,
+    backgroundColor: TE_THEME.bg.surface,
+    borderWidth: 1,
+    borderColor: TE_THEME.border.strong,
+    borderRadius: TE_THEME.radius.lg,
+    padding: 14,
+  })
+
+  const modal = UIModal(
+    UIText('●  КОЛЛАПС ЗАВЕРШЁН  ·  PC-04').style({
+      fontSize: 11,
+      fontWeight: 'bold',
+      color: TE_THEME.accent.phosphor,
+    }),
+    artifactCard,
     UIText(() => {
       const r = resultSig.value
       return r
-        ? `Открыто элементов: ${r.totalDiscovered} • Выполнено квестов: ${r.completedQuestsCount}/4`
+        ? `Открыто элементов: ${r.totalDiscovered}  ·  Протокол: ${r.completedQuestsCount}/4`
         : ''
     }).style({
-      fontSize: 12,
-      color: '#94A3B8',
+      fontSize: 11,
+      color: TE_THEME.text.muted,
       textWrap: 'wrap',
     }),
     shareBtn,
     sandboxBtn,
   ).style({
-    left: 24,
-    right: 24,
+    left: 20,
+    right: 20,
     padding: 18,
-    gap: 10,
-    borderRadius: 18,
-    backgroundColor: '#0F172AF5',
+    gap: 12,
+    borderRadius: TE_THEME.radius.modal,
+    backgroundColor: TE_THEME.bg.modal,
+    borderWidth: 1,
+    borderColor: TE_THEME.border.strong,
   })
 
   return {

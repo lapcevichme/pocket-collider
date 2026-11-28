@@ -4,6 +4,7 @@
 // - Camera2D zoom-punch + flash + Super-Artifact birth + native share() postcard
 
 import type { CollapseResult } from '../domain/types'
+import { TE_THEME } from './theme'
 import type { ChamberBounds, ColliderBody, SpriteAtlas } from './types'
 
 const IMPLOSION_DURATION_SEC = 1.45
@@ -208,27 +209,30 @@ export class CollapseDirector {
 export async function shareCollapseCard(result: CollapseResult): Promise<boolean> {
   try {
     const card = new Canvas(720, 420)
-    card.fillStyle = '#070B14'
+    card.fillStyle = TE_THEME.bg.scene
     card.fillRect(0, 0, 720, 420)
 
-    // Outer neon border
+    // Thin double technical instrument border
+    card.strokeStyle = TE_THEME.border.strong
+    card.lineWidth = 2
+    card.strokeRect(14, 14, 692, 392)
     card.strokeStyle = result.artifact.color_primary
-    card.lineWidth = 6
-    card.strokeRect(18, 18, 684, 384)
+    card.lineWidth = 1.5
+    card.strokeRect(22, 22, 676, 376)
 
-    // Artifact glowing badge circle
+    // Artifact enamel token badge
     card.fillStyle = result.artifact.color_primary
     card.beginPath()
     card.arc(135, 210, 68, 0, Math.PI * 2)
     card.fill()
 
-    card.strokeStyle = result.artifact.color_secondary
-    card.lineWidth = 4
+    card.strokeStyle = TE_THEME.border.strong
+    card.lineWidth = 2
     card.beginPath()
     card.arc(135, 210, 78, 0, Math.PI * 2)
     card.stroke()
 
-    card.fillStyle = '#FFFFFF'
+    card.fillStyle = TE_THEME.text.onAccent
     card.font = 'bold 42px sans-serif'
     card.textAlign = 'center'
     card.textBaseline = 'middle'
@@ -236,26 +240,26 @@ export async function shareCollapseCard(result: CollapseResult): Promise<boolean
 
     // Text column
     card.textAlign = 'left'
-    card.fillStyle = '#38BDF8'
-    card.font = 'bold 20px sans-serif'
-    card.fillText('POCKET COLLIDER — СУПЕР-АРТЕФАКТ', 240, 96)
+    card.fillStyle = TE_THEME.accent.phosphor
+    card.font = 'bold 18px sans-serif'
+    card.fillText('PC-04 // POCKET COLLIDER', 240, 96)
 
-    card.fillStyle = '#F8FAFC'
+    card.fillStyle = TE_THEME.text.primary
     card.font = 'bold 34px sans-serif'
     card.fillText(result.artifact.name, 240, 152)
 
-    card.fillStyle = result.artifact.color_secondary
-    card.font = '22px sans-serif'
-    card.fillText(`Титул: ${result.artifact.title}`, 240, 200)
+    card.fillStyle = TE_THEME.accent.amber
+    card.font = 'bold 20px sans-serif'
+    card.fillText(`ТИТУЛ · ${result.artifact.title.toUpperCase()}`, 240, 200)
 
-    card.fillStyle = '#CBD5E1'
+    card.fillStyle = TE_THEME.text.secondary
     card.font = '18px sans-serif'
     card.fillText(result.artifact.flavor.slice(0, 46), 240, 248)
 
-    card.fillStyle = '#94A3B8'
-    card.font = 'bold 20px sans-serif'
+    card.fillStyle = TE_THEME.text.muted
+    card.font = 'bold 18px sans-serif'
     card.fillText(
-      `Открытий: ${result.totalDiscovered}   •   Квестов: ${result.completedQuestsCount}/4`,
+      `Открытий: ${result.totalDiscovered}   ·   Протокол: ${result.completedQuestsCount}/4`,
       240,
       328,
     )

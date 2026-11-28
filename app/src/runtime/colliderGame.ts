@@ -39,6 +39,7 @@ import {
 import { CollapseDirector, shareCollapseCard } from './collapse'
 import { TouchInputController } from './input'
 import { MotionController } from './motion'
+import { TE_THEME } from './theme'
 import {
   createCodexModal,
   createCollapseModal,
@@ -203,7 +204,6 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   private readonly hudBanner = signal('')
   private readonly hudVortexLabel = signal('Вихрь')
   private readonly hudFeedCharges = signal(`⚡ ${REACTOR_FEED.MAX_CHARGES}/${REACTOR_FEED.MAX_CHARGES}`)
-  private readonly hudFps = signal('60 FPS')
   private readonly dockElements = signal<ElementDef[]>([])
 
   private bannerRemainingMs = 0
@@ -258,7 +258,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.orbitTetherPath = Path2D.line([[0, 0], [1, 0]], {
       width: 1.8,
       units: 'px',
-      color: '#38BDF888',
+      color: TE_THEME.behavior.orbit,
       cap: 'round',
     })
     this.orbitTetherPath.z = 2
@@ -267,7 +267,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.orbitProgressPath = Path2D.line(buildArcPoints(32, 0, Math.PI * 0.5), {
       width: 3.5,
       units: 'px',
-      color: '#38BDF8EE',
+      color: TE_THEME.accent.phosphor,
       cap: 'round',
     })
     this.orbitProgressPath.z = 5
@@ -276,7 +276,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.slowProgressPath = Path2D.line(buildArcPoints(32, 0, Math.PI * 0.5), {
       width: 3.5,
       units: 'px',
-      color: '#818CF8EE',
+      color: TE_THEME.behavior.time_slow,
       cap: 'round',
     })
     this.slowProgressPath.z = 5
@@ -284,7 +284,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
 
     this.overheatFramePath = Path2D.roundRect([this.bounds.width, this.bounds.height], 24, {
       position: [centerX, centerY],
-      stroke: { width: 4, units: 'px', color: '#F97316CC' },
+      stroke: { width: 4, units: 'px', color: TE_THEME.accent.danger },
     })
     this.overheatFramePath.z = 8
     this.overheatFramePath.visible = false
@@ -676,7 +676,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       texture: this.atlas.glow,
       size: [radius * 2.9, radius * 2.9],
       color: el.color_secondary,
-      opacity: 0.46,
+      opacity: TE_THEME.glowOpacity,
     })
     glowSprite.z = 0
 
@@ -691,8 +691,8 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       font: this.fonts.bold,
       text: el.code,
       fontSize: 13,
-      color: '#FFFFFF',
-      outline: { width: 0.14, color: '#0F172A' },
+      color: TE_THEME.text.onSignal,
+      outline: { width: 0.14, color: TE_THEME.text.outline },
       z: 3,
     })
 
@@ -700,8 +700,8 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       font: this.fonts.regular,
       text: el.name,
       fontSize: 11,
-      color: '#E2E8F0',
-      outline: { width: 0.12, color: '#020617' },
+      color: TE_THEME.text.primary,
+      outline: { width: 0.12, color: TE_THEME.text.outline },
       position: [0, -(radius + 12)],
       z: 3,
     })
@@ -818,42 +818,43 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   }
 
   private createBehaviorAuraPath(el: ElementDef, radius: number): Path2D {
+    const color = TE_THEME.behavior[el.behavior] ?? TE_THEME.behavior.neutral
     let path: Path2D
     if (el.behavior === 'time_slow') {
       path = Path2D.circle(PHYSICS_CONSTANTS.TIME_SLOW_RADIUS_PX, {
-        stroke: { width: 1.5, units: 'px', color: '#818CF866' },
+        stroke: { width: 1.5, units: 'px', color },
       })
     } else if (el.behavior === 'gravity_well') {
       path = Path2D.circle(radius + 16, {
-        stroke: { width: 2, units: 'px', color: '#A855F7AA' },
+        stroke: { width: 2, units: 'px', color },
       })
     } else if (el.behavior === 'repel') {
       path = Path2D.circle(radius + 12, {
-        stroke: { width: 1.5, units: 'px', color: '#F9731688' },
+        stroke: { width: 1.5, units: 'px', color },
       })
     } else if (el.behavior === 'unstable') {
       path = Path2D.circle(radius + 8, {
-        stroke: { width: 2.5, units: 'px', color: '#EF4444CC' },
+        stroke: { width: 2.5, units: 'px', color },
       })
     } else if (el.behavior === 'chain_spark') {
       path = Path2D.line(buildArcPoints(radius + 7, 0, Math.PI * 1.4, 12), {
         width: 2.5,
         units: 'px',
-        color: '#FACC15DD',
+        color,
         cap: 'round',
       })
     } else if (el.behavior === 'orbit') {
       path = Path2D.line(buildArcPoints(radius + 9, 0, Math.PI * 1.25, 14), {
         width: 2,
         units: 'px',
-        color: '#38BDF8CC',
+        color,
         cap: 'round',
       })
     } else {
       path = Path2D.line(buildArcPoints(radius + 5, 0, Math.PI * 0.9, 12), {
         width: 1.8,
         units: 'px',
-        color: el.color_secondary,
+        color,
         cap: 'round',
       })
     }
@@ -1293,7 +1294,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
               pair.arcPath = Path2D.line(buildArcPoints(arcR, Math.PI * 0.5, Math.PI * 0.5 - sweep), {
                 width: 3,
                 units: 'px',
-                color: '#38BDF8EE',
+                color: TE_THEME.accent.phosphor,
                 cap: 'round',
               })
               pair.arcPath.z = 5
@@ -1349,7 +1350,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.vortex.ringPath = Path2D.line(buildArcPoints(96, 0, Math.PI * 1.65), {
       width: 3,
       units: 'px',
-      color: '#A855F7CC',
+      color: TE_THEME.accent.signal,
       cap: 'round',
     })
     this.vortex.ringPath.position = [centerX, centerY]
@@ -1734,12 +1735,12 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       .named('hud_quest_step')
       .style({
         fontSize: 10.5,
-        color: '#0F172A',
+        color: TE_THEME.text.onAccent,
         fontWeight: 'bold',
-        backgroundColor: '#38BDF8',
+        backgroundColor: TE_THEME.accent.phosphor,
         paddingHorizontal: 6,
         paddingVertical: 2,
-        borderRadius: 6,
+        borderRadius: TE_THEME.radius.sm,
         flexShrink: 0,
       })
 
@@ -1747,7 +1748,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       .named('hud_quest')
       .style({
         fontSize: 11.5,
-        color: '#F8FAFC',
+        color: TE_THEME.text.primary,
         fontWeight: 'bold',
         flexGrow: 1,
         flexShrink: 1,
@@ -1775,26 +1776,33 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     const resonanceFill = UIBox().style({
       height: 6,
       width: () => `${this.hudResonancePct.value}%`,
-      backgroundColor: () => (this.hudResonancePct.value >= 100 ? '#FACC15' : '#38BDF8'),
-      borderRadius: 4,
+      backgroundColor: () =>
+        this.hudResonancePct.value >= 100 ? TE_THEME.accent.amber : TE_THEME.accent.phosphor,
+      borderRadius: TE_THEME.radius.sm,
     })
 
     const resonanceTrack = UIBox(resonanceFill).style({
       height: 6,
-      backgroundColor: '#1E293B',
-      borderRadius: 4,
+      backgroundColor: TE_THEME.bg.track,
+      borderRadius: TE_THEME.radius.sm,
       alignItems: 'flex-start',
       justifyContent: 'flex-start',
     })
 
     const codexBtn = UIButton(
-      UIText('Кодекс').style({ fontSize: 11, color: '#FFFFFF', fontWeight: 'bold' }),
+      UIText('Кодекс').style({
+        fontSize: 11,
+        color: TE_THEME.text.primary,
+        fontWeight: 'bold',
+      }),
     )
       .named('btn_codex')
       .style({
-        backgroundColor: '#1D4ED8',
+        backgroundColor: TE_THEME.bg.surfaceElevated,
+        borderWidth: 1,
+        borderColor: TE_THEME.border.strong,
         padding: 6,
-        borderRadius: 8,
+        borderRadius: TE_THEME.radius.md,
       })
       .onClick(() => {
         this.input.cancelAll()
@@ -1805,13 +1813,18 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       })
 
     const soundBtn = UIButton(
-      UIText(() => this.hudSoundLabel.value).style({ fontSize: 11, color: '#E2E8F0' }),
+      UIText(() => this.hudSoundLabel.value).style({
+        fontSize: 11,
+        color: TE_THEME.text.secondary,
+      }),
     )
       .named('btn_sound')
       .style({
-        backgroundColor: '#334155',
+        backgroundColor: TE_THEME.bg.surface,
+        borderWidth: 1,
+        borderColor: TE_THEME.border.hairline,
         padding: 6,
-        borderRadius: 8,
+        borderRadius: TE_THEME.radius.md,
       })
       .onClick(() => {
         const enabled = this.audio.toggleSound()
@@ -1821,15 +1834,18 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     const dbgBtn = UIButton(
       UIText(() => (this.hudDebugHitboxes.value ? 'DBG:ON' : 'DBG')).style({
         fontSize: 11,
-        color: '#FFFFFF',
+        color: TE_THEME.text.primary,
         fontWeight: 'bold',
       }),
     )
       .named('btn_dbg')
       .style({
-        backgroundColor: () => (this.hudDebugHitboxes.value ? '#16A34A' : '#475569'),
+        backgroundColor: () =>
+          this.hudDebugHitboxes.value ? TE_THEME.accent.phosphor : TE_THEME.bg.surface,
+        borderWidth: 1,
+        borderColor: TE_THEME.border.hairline,
         padding: 6,
-        borderRadius: 8,
+        borderRadius: TE_THEME.radius.md,
       })
       .onClick(() => this.toggleDebugHitboxes())
 
@@ -1838,16 +1854,11 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         .named('hud_resonance')
         .style({
           fontSize: 11,
-          color: '#38BDF8',
+          color: TE_THEME.accent.phosphor,
           flexGrow: 1,
           flexShrink: 1,
           minWidth: 0,
         }),
-      SHOW_DEBUG_HUD
-        ? UIText(() => this.hudFps.value)
-            .named('hud_fps')
-            .style({ fontSize: 11, color: '#94A3B8', flexShrink: 0 })
-        : null,
       codexBtn,
       soundBtn,
       SHOW_DEBUG_HUD ? dbgBtn : null,
@@ -1856,9 +1867,11 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     const topPanel = UIWidget(
       UIColumn(questCycleBtn, resonanceTrack, statusRow).style({
         gap: 6,
-        backgroundColor: '#0F172AE0',
+        backgroundColor: TE_THEME.bg.panel,
+        borderWidth: 1,
+        borderColor: TE_THEME.border.hairline,
         padding: 10,
-        borderRadius: 12,
+        borderRadius: TE_THEME.radius.lg,
         alignItems: 'stretch',
       }),
     ).style({
@@ -1873,10 +1886,12 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         .named('hud_banner')
         .style({
           fontSize: 12,
-          color: '#FEF08A',
-          backgroundColor: '#0F172ACC',
+          color: TE_THEME.accent.amber,
+          backgroundColor: TE_THEME.bg.panel,
+          borderWidth: 1,
+          borderColor: TE_THEME.border.strong,
           padding: 6,
-          borderRadius: 8,
+          borderRadius: TE_THEME.radius.md,
           textWrap: 'wrap',
         }),
     ).style({
@@ -1891,31 +1906,35 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       UIRow(() =>
         this.dockElements.value.map((el) => {
           const meta = BEHAVIOR_META[el.behavior] ?? BEHAVIOR_META.neutral
-          const isIsotope = isFallbackElement(el)
           return UIButton(
             UIRow(
               UIText(meta.icon).style({
                 fontSize: 11,
-                color: meta.accentColor,
+                color: TE_THEME.text.secondary,
               }),
               UIText(el.code).style({
-                fontSize: 11,
+                fontSize: 10.5,
                 fontWeight: 'bold',
-                color: el.color_secondary,
+                color: TE_THEME.text.onAccent,
+                backgroundColor: el.color_primary,
+                paddingHorizontal: 5,
+                paddingVertical: 2,
+                borderRadius: TE_THEME.radius.sm,
               }),
               UIText(el.name).style({
                 fontSize: 11,
-                color: '#FFFFFF',
+                color: TE_THEME.text.primary,
               }),
-            ).style({ gap: 4, alignItems: 'center' }),
+            ).style({ gap: 5, alignItems: 'center' }),
           )
             .named(`dock_${el.id}`)
             .style({
-              backgroundColor: isIsotope ? '#172033E6' : '#1E293BE6',
-              padding: 8,
-              borderRadius: 10,
+              backgroundColor: TE_THEME.bg.dockChip,
+              paddingHorizontal: 8,
+              paddingVertical: 6,
+              borderRadius: TE_THEME.radius.md,
               borderWidth: 1,
-              borderColor: isIsotope ? '#475569' : el.color_primary,
+              borderColor: TE_THEME.border.hairline,
             })
             .onClick(() => {
               this.trySpawnFromUser(el)
@@ -1932,56 +1951,58 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       .style({
         fontSize: 12,
         fontWeight: 'bold',
-        color: '#FACC15',
-        backgroundColor: '#0F172AE0',
+        color: TE_THEME.accent.amber,
+        backgroundColor: TE_THEME.bg.panel,
         paddingHorizontal: 10,
         paddingVertical: 9,
-        borderRadius: 10,
+        borderRadius: TE_THEME.radius.md,
         borderWidth: 1,
-        borderColor: '#334155',
+        borderColor: TE_THEME.border.hairline,
       })
 
     const vortexBtn = UIButton(
       UIText(() => this.hudVortexLabel.value).style({
         fontSize: 12,
-        color: '#FFFFFF',
+        color: TE_THEME.text.onSignal,
         fontWeight: 'bold',
       }),
     )
       .named('btn_vortex')
       .style({
-        backgroundColor: '#7C3AED',
+        backgroundColor: TE_THEME.accent.signal,
         padding: 9,
-        borderRadius: 10,
+        borderRadius: TE_THEME.radius.md,
       })
       .onClick(() => this.triggerVortexBurst())
 
     const resetBtn = UIButton(
       UIText('Сброс').style({
         fontSize: 12,
-        color: '#FFFFFF',
+        color: TE_THEME.text.primary,
       }),
     )
       .named('btn_reset')
       .style({
-        backgroundColor: '#334155',
+        backgroundColor: TE_THEME.bg.surface,
+        borderWidth: 1,
+        borderColor: TE_THEME.border.strong,
         padding: 9,
-        borderRadius: 10,
+        borderRadius: TE_THEME.radius.md,
       })
       .onClick(() => this.resetChamber())
 
     const collapseBtn = UIButton(
       UIText('КОЛЛАПС!').style({
         fontSize: 12,
-        color: '#0F172A',
+        color: TE_THEME.text.onAccent,
         fontWeight: 'bold',
       }),
     )
       .named('btn_collapse')
       .style({
-        backgroundColor: '#FACC15',
+        backgroundColor: TE_THEME.accent.amber,
         padding: 9,
-        borderRadius: 10,
+        borderRadius: TE_THEME.radius.md,
         opacity: () => (this.hudCollapseReady.value ? 1 : 0),
       })
       .onClick(() => this.startCollapseSequence())
@@ -2121,7 +2142,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       body.visualSpinDeg = (body.visualSpinDeg + body.spinRateDegPerSec * safeDt) % 360
       body.shapeSprite.rotation = body.visualSpinDeg
 
-      const targetGlowOpacity = nowMs <= body.sparkBoostedUntilMs ? 0.85 : 0.46
+      const targetGlowOpacity = nowMs <= body.sparkBoostedUntilMs ? 0.65 : TE_THEME.glowOpacity
       if (body.glowSprite.opacity !== targetGlowOpacity) {
         body.glowSprite.opacity = targetGlowOpacity
       }
@@ -2200,7 +2221,6 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       this.currentFps = Math.round(this.fpsFrames / this.fpsAccumSec)
       this.fpsFrames = 0
       this.fpsAccumSec = 0
-      this.hudFps.value = `${this.currentFps} FPS`
     }
   }
 

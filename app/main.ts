@@ -13,6 +13,7 @@ import { AudioManager } from './src/runtime/audio'
 import { computeChamberBounds, createChamberWalls } from './src/runtime/chamber'
 import { ColliderGameSystem } from './src/runtime/colliderGame'
 import { MotionController } from './src/runtime/motion'
+import { TE_THEME } from './src/runtime/theme'
 import type { FontSet, SpriteAtlas } from './src/runtime/types'
 
 const BACKEND_API_URL: string | null = 'https://collider-api-production.up.railway.app/api/v1'
@@ -71,7 +72,7 @@ async function main(): Promise<void> {
   })
 
   const scene = new Scene2D({
-    background: '#070B14',
+    background: TE_THEME.bg.scene,
     filter: 'linear',
   })
 

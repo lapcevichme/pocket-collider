@@ -73,6 +73,36 @@ def hsl_lightness(hex_color: str) -> float:
     return lightness
 
 
+# Braun / Teenage Engineering matte enamel pigment harmonization (L >= 0.45, zero acid neon/Tailwind slop).
+TE_COLOR_MAP: dict[str, str] = {
+    "#60A5FA": "#5289C7",  # Enamel cobalt blue (Hydrogen, L=0.55)
+    "#64748B": "#C4BEB0",  # Warm anodized stone-titanium (Carbon, L=0.73)
+    "#718299": "#ABA598",  # Matte graphite pewter
+    "#94A3B8": "#BEB8AA",  # Warm brushed aluminum
+    "#CBD5E1": "#DDD7C9",  # Pale matte putty
+    "#E2E8F0": "#EDE8DC",  # Silkscreen ivory
+    "#F97316": "#E85A2A",  # Braun/TE vermilion orange (Fire, L=0.54)
+    "#FB923C": "#E87A45",  # Warm signal terracotta
+    "#0EA5E9": "#54A682",  # Matte sage-emerald enamel (Water, L=0.49)
+    "#38BDF8": "#599EC0",  # Cerulean lab enamel (Diamond, L=0.55)
+    "#7DD3FC": "#7BB4CC",  # Muted dusty sky
+    "#67E8F9": "#68B5AE",  # Patina sea-glass
+    "#34D399": "#54A682",  # Matte sage-emerald
+    "#FACC15": "#D9A036",  # Braun ochre enamel (L=0.53)
+    "#FBBF24": "#DBA742",  # Warm brass yellow
+    "#F59E0B": "#D49232",  # Deep mustard ochre
+    "#FDE047": "#E2BE5B",  # Soft lamp ochre
+    "#FEF08A": "#EAD489",  # Warm parchment cream
+    "#C084FC": "#8B78C4",  # Muted enamel plum-indigo (L=0.62)
+    "#A78BFA": "#8270BD",  # Matte slate-indigo
+    "#818CF8": "#6E80C4",  # Industrial ultramarine
+    "#E879F9": "#C7749B",  # Dusty rose-enamel (no acid magenta)
+    "#FB7185": "#D66560",  # Matte terracotta red
+    "#F87171": "#CF5D57",  # Muted signal crimson
+    "#93C5FD": "#7CA6D1",  # Dusty steel blue
+}
+
+
 def el(
     id: str,
     name: str,
@@ -87,13 +117,15 @@ def el(
     flavor: str,
 ) -> dict[str, Any]:
     """Construct an element dictionary conforming to shared/element.schema.json."""
+    primary = TE_COLOR_MAP.get(color_primary.upper(), color_primary)
+    secondary = TE_COLOR_MAP.get(color_secondary.upper(), color_secondary)
     return {
         "id": id,
         "name": name,
         "code": code,
         "shape": shape,
-        "color_primary": color_primary,
-        "color_secondary": color_secondary,
+        "color_primary": primary,
+        "color_secondary": secondary,
         "behavior": behavior,
         "mass": mass,
         "gravity_scale": gravity_scale,
