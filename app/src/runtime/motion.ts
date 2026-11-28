@@ -15,8 +15,9 @@ export class MotionController {
   private prevRawX = 0
   private prevRawY = 0
   private hasPrev = false
-  private lastShakeMs = -PHYSICS_CONSTANTS.SHAKE_COOLDOWN_MS
+  private lastShakeMs = 0
   private elapsedMs = 0
+  private ignoreShakeUntilMs = 1000
 
   async start(): Promise<boolean> {
     if (!device.motion.available) {
@@ -49,6 +50,7 @@ export class MotionController {
     this.prevRawX = g.x
     this.prevRawY = g.y
     this.hasPrev = true
+    this.ignoreShakeUntilMs = this.elapsedMs + 1000
   }
 
   isAvailable(): boolean {
@@ -94,6 +96,7 @@ export class MotionController {
 
     const delta = Math.sqrt(dx * dx + dy * dy)
     if (
+      this.elapsedMs >= this.ignoreShakeUntilMs &&
       delta >= OVERHEAT_JERK_THRESHOLD &&
       this.elapsedMs - this.lastShakeMs >= PHYSICS_CONSTANTS.SHAKE_COOLDOWN_MS
     ) {

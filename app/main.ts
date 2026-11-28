@@ -1,10 +1,10 @@
-// Pocket Collider — Entry Point (Participant A: LeCodes Runtime / 6-hour 60fps spike).
+// Pocket Collider — Entry Point (Participant A: LeCodes Runtime).
 // Note: All LeCodes SDK APIs are import-free globals. No top-level await.
 
 import { PHYSICS_CONSTANTS } from './src/domain/constants'
 import type { SeedGraphData } from './src/domain/types'
 import { computeChamberBounds, createChamberWalls } from './src/runtime/chamber'
-import { ColliderSpikeSystem } from './src/runtime/colliderSpike'
+import { ColliderGameSystem } from './src/runtime/colliderGame'
 import { MotionController } from './src/runtime/motion'
 import type { FontSet, SpriteAtlas } from './src/runtime/types'
 
@@ -77,7 +77,7 @@ async function main(): Promise<void> {
     void motion.start()
   })
 
-  scene.system(ColliderSpikeSystem, {
+  scene.system(ColliderGameSystem, {
     seed,
     atlas,
     fonts,

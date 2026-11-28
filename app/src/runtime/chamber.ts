@@ -1,19 +1,29 @@
-// Chamber geometry, static Physics2D walls, coordinate clamping, and Camera2D shake.
+// Chamber geometry, static Physics2D walls, coordinate clamping, Camera2D shake, and HitStop.
 
 import { PHYSICS_CONSTANTS } from '../domain/constants'
 import type { ChamberBounds } from './types'
 
-const TOP_HUD_MARGIN_PX = 88
-const BOTTOM_DOCK_MARGIN_PX = 108
-const SIDE_MARGIN_PX = 18
+const TOP_HUD_MARGIN_PX = 104
+const BOTTOM_DOCK_MARGIN_PX = 132
+const SIDE_MARGIN_PX = 16
 const WALL_THICKNESS_PX = 48
 
+// Extra inner padding so Text2D name labels (below the orb) and glow sprites stay inside the blue frame.
+const INNER_BOTTOM_PAD_PX = 16
+const INNER_TOP_PAD_PX = 4
+const INNER_SIDE_PAD_PX = 4
+
+export function clampElementRadius(radius: number): number {
+  return Math.max(16, Math.min(34, radius))
+}
+
 export function computeChamberBounds(screenWidth: number, screenHeight: number): ChamberBounds {
-  const safeW = Math.max(240, screenWidth || 390)
-  const safeH = Math.max(420, screenHeight || 844)
+  const safeW = Math.max(280, screenWidth || 390)
+  const safeH = Math.max(480, screenHeight || 844)
   const width = safeW - SIDE_MARGIN_PX * 2
   const height = safeH - TOP_HUD_MARGIN_PX - BOTTOM_DOCK_MARGIN_PX
 
+  // In Y-up world coordinates, a larger bottom dock shifts the chamber center upward (+Y).
   const centerOffsetY = (BOTTOM_DOCK_MARGIN_PX - TOP_HUD_MARGIN_PX) * 0.5
   const halfW = width * 0.5
   const halfH = height * 0.5
@@ -26,36 +36,41 @@ export function computeChamberBounds(screenWidth: number, screenHeight: number):
     width,
     height,
     wallThickness: WALL_THICKNESS_PX,
+    innerBottomPad: INNER_BOTTOM_PAD_PX,
+    innerSidePad: INNER_SIDE_PAD_PX,
+    innerTopPad: INNER_TOP_PAD_PX,
   }
 }
 
 export function createChamberWalls(scene: Scene2D, bounds: ChamberBounds): Node2D[] {
-  const t = bounds.wallThickness
-  const halfT = t * 0.5
   const centerY = (bounds.top + bounds.bottom) * 0.5
   const centerX = (bounds.left + bounds.right) * 0.5
 
-  const specs: Array<{ pos: [number, number]; box: [number, number] }> = [
-    { pos: [centerX, bounds.bottom - halfT], box: [bounds.width * 0.5 + t, halfT] },
-    { pos: [centerX, bounds.top + halfT], box: [bounds.width * 0.5 + t, halfT] },
-    { pos: [bounds.left - halfT, centerY], box: [halfT, bounds.height * 0.5 + t] },
-    { pos: [bounds.right + halfT, centerY], box: [halfT, bounds.height * 0.5 + t] },
-  ]
+  const innerBottom = bounds.bottom + bounds.innerBottomPad
+  const innerTop = bounds.top - bounds.innerTopPad
+  const innerLeft = bounds.left + bounds.innerSidePad
+  const innerRight = bounds.right - bounds.innerSidePad
 
-  const walls: Node2D[] = []
-  for (const spec of specs) {
-    // Shape2D must always be attached strictly before Physics2D.
-    const wall = new Node2D()
-    wall.position = spec.pos
-    wall
-      .aspect(Shape2D, { box: spec.box })
-      .aspect(Physics2D, {
-        motion: 'static',
-        bounce: 0.72,
-        friction: 0.12,
-      })
-    walls.push(wall)
-  }
+  // Counter-clockwise closed chain with flip: true puts the solid normal pointing inward.
+  // Shape2D must always be attached strictly before Physics2D.
+  const perimeter = new Node2D()
+  perimeter.name = 'chamber_perimeter'
+  perimeter
+    .aspect(Shape2D, {
+      chain: [
+        [innerLeft, innerBottom],
+        [innerRight, innerBottom],
+        [innerRight, innerTop],
+        [innerLeft, innerTop],
+      ],
+      loop: true,
+      flip: true,
+    })
+    .aspect(Physics2D, {
+      motion: 'static',
+      bounce: 0.72,
+      friction: 0.12,
+    })
 
   const frame = Path2D.roundRect([bounds.width, bounds.height], 24, {
     position: [centerX, centerY],
@@ -63,8 +78,24 @@ export function createChamberWalls(scene: Scene2D, bounds: ChamberBounds): Node2
   })
   frame.z = 1
 
-  scene.add(...walls, frame)
-  return walls
+  scene.add(perimeter, frame)
+  return [perimeter]
+}
+
+export function clampPointToChamber(
+  x: number,
+  y: number,
+  radius: number,
+  bounds: ChamberBounds,
+): [number, number] {
+  const minX = bounds.left + bounds.innerSidePad + radius + 1
+  const maxX = bounds.right - bounds.innerSidePad - radius - 1
+  const minY = bounds.bottom + bounds.innerBottomPad + radius + 1
+  const maxY = bounds.top - bounds.innerTopPad - radius - 1
+  return [
+    Math.max(minX, Math.min(maxX, x)),
+    Math.max(minY, Math.min(maxY, y)),
+  ]
 }
 
 export function clampBodyToChamber(node: Node2D, radius: number, bounds: ChamberBounds): void {
@@ -74,10 +105,10 @@ export function clampBodyToChamber(node: Node2D, radius: number, bounds: Chamber
   const pos = node.position
   const vel = phys.velocity
 
-  const minX = bounds.left + radius + 1
-  const maxX = bounds.right - radius - 1
-  const minY = bounds.bottom + radius + 1
-  const maxY = bounds.top - radius - 1
+  const minX = bounds.left + bounds.innerSidePad + radius + 1
+  const maxX = bounds.right - bounds.innerSidePad - radius - 1
+  const minY = bounds.bottom + bounds.innerBottomPad + radius + 1
+  const maxY = bounds.top - bounds.innerTopPad - radius - 1
 
   let clampedX = pos.x
   let clampedY = pos.y
@@ -86,22 +117,26 @@ export function clampBodyToChamber(node: Node2D, radius: number, bounds: Chamber
   let changed = false
 
   if (clampedX < minX) {
+    const pen = minX - clampedX
     clampedX = minX
-    if (vx < 0) vx = -vx * 0.65
+    vx = Math.max(Math.abs(vx) * 0.72, 140 + pen * 24)
     changed = true
   } else if (clampedX > maxX) {
+    const pen = clampedX - maxX
     clampedX = maxX
-    if (vx > 0) vx = -vx * 0.65
+    vx = -Math.max(Math.abs(vx) * 0.72, 140 + pen * 24)
     changed = true
   }
 
   if (clampedY < minY) {
+    const pen = minY - clampedY
     clampedY = minY
-    if (vy < 0) vy = -vy * 0.65
+    vy = Math.max(Math.abs(vy) * 0.72, 140 + pen * 24)
     changed = true
   } else if (clampedY > maxY) {
+    const pen = clampedY - maxY
     clampedY = maxY
-    if (vy > 0) vy = -vy * 0.65
+    vy = -Math.max(Math.abs(vy) * 0.72, 140 + pen * 24)
     changed = true
   }
 
@@ -162,5 +197,37 @@ export class CameraShakeController {
 
     camera.position = [ox, this.baseY + oy]
     camera.rotation = rot
+  }
+}
+
+export class HitStopController {
+  private endAtMs = 0
+  private active = false
+
+  trigger(durationMs = PHYSICS_CONSTANTS.HIT_STOP_MS): void {
+    const now = Date.now()
+    this.endAtMs = Math.max(this.endAtMs, now + durationMs)
+    if (!this.active) {
+      this.active = true
+      Time.scale = 0.05
+    }
+  }
+
+  update(): boolean {
+    if (!this.active) return false
+    if (Date.now() >= this.endAtMs) {
+      this.active = false
+      Time.scale = 1
+      return false
+    }
+    return true
+  }
+
+  reset(): void {
+    if (this.active) {
+      this.active = false
+      Time.scale = 1
+    }
+    this.endAtMs = 0
   }
 }
