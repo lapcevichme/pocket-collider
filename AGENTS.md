@@ -6,6 +6,7 @@
 - **Проект:** **Pocket Collider** — карманный квантово-алхимический прибор-реактор на базе LeCodes (Android, команда из 2 человек — **A** и **B**, срок 48 часов).
 - **Ключевые документы:**
   - Архитектура, UX, пороги и 48ч-план: [`docs/SPEC.md`](docs/SPEC.md)
+  - Контракты интерфейсов, ассетов и синхронизации A↔B: [`docs/CONTRACTS.md`](docs/CONTRACTS.md)
   - Единый JSON-контракт элемента (Single Source of Truth): [`shared/element.schema.json`](shared/element.schema.json)
   - Локальный срез документации LeCodes SDK: [`docs/lecodes/INDEX.md`](docs/lecodes/INDEX.md) (плюс точные типы в `.lecodes/types/` после `lecodes init` / `lecodes update`)
   - Правила и сдача трека: [`docs/Track_2.md`](docs/Track_2.md)
