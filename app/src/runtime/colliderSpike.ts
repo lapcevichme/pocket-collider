@@ -176,10 +176,10 @@ export class ColliderSpikeSystem extends System<'spike', Scene2D> {
       arcPath.z = 3
 
       // Shape2D must always be attached strictly before Physics2D.
-      const root = new Node2D({
-        name: `spike_${el.id}`,
-        position: [x, y],
-      })
+      const root = new Node2D()
+      root.name = `spike_${el.id}`
+      root.position = [x, y]
+      root
         .aspect(Shape2D, { circle: radius })
         .aspect(Physics2D, {
           motion: 'dynamic',
@@ -197,7 +197,10 @@ export class ColliderSpikeSystem extends System<'spike', Scene2D> {
 
       const angle = (idx * 2.39996) % (Math.PI * 2)
       const speed = 180 + (idx % 4) * 55
-      root.physics.velocity = [Math.cos(angle) * speed, Math.sin(angle) * speed]
+      const phys = root.get(Physics2D)
+      if (phys) {
+        phys.velocity = [Math.cos(angle) * speed, Math.sin(angle) * speed]
+      }
 
       this.bodies.push({
         element: el,

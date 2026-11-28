@@ -45,7 +45,9 @@ export function createChamberWalls(scene: Scene2D, bounds: ChamberBounds): Node2
   const walls: Node2D[] = []
   for (const spec of specs) {
     // Shape2D must always be attached strictly before Physics2D.
-    const wall = new Node2D({ position: spec.pos })
+    const wall = new Node2D()
+    wall.position = spec.pos
+    wall
       .aspect(Shape2D, { box: spec.box })
       .aspect(Physics2D, {
         motion: 'static',
