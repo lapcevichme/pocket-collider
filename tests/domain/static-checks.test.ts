@@ -45,7 +45,10 @@ describe('app/src/domain static constraints & CONTRACTS exports', () => {
       'normalize.ts',
       'fallback.ts',
       'graph.ts',
+      'orders.ts',
+      'mutators.ts',
       'progression.ts',
+      'questCoach.ts',
       'apiClient.ts',
       'index.ts',
     ]) {
@@ -104,6 +107,12 @@ describe('app/src/domain static constraints & CONTRACTS exports', () => {
       'normalizeName',
       'canonicalKey',
       'generateLocalFallback',
+      'getCurrentOrder',
+      'evaluateOrderOffline',
+      'judgeOrderWithFallback',
+      'pickPerformanceEffect',
+      'getMutatorById',
+      'pickMutatorChoices',
     ]
     for (const fnName of requiredFunctions) {
       assert.equal(
@@ -117,5 +126,7 @@ describe('app/src/domain static constraints & CONTRACTS exports', () => {
     assert.ok(domainIndex.API_DEFAULTS)
     assert.ok(domainIndex.PHYSICS_CONSTANTS)
     assert.ok(domainIndex.RESONANCE_RULES)
+    assert.ok(Array.isArray(domainIndex.QUANTUM_ORDERS))
+    assert.ok(Array.isArray(domainIndex.ROGUELIKE_MUTATORS))
   })
 })

@@ -66,18 +66,110 @@ const FALLBACK_QUEST_TITLES: Record<QuestDef['id'], string> = {
   q4: 'Слияние в Вихре',
 }
 
-const STARTER_PAIR_IDS: ReadonlyArray<readonly [string, string]> = [
-  ['hydrogen', 'hydrogen'],
-  ['carbon', 'carbon'],
-  ['fire', 'fire'],
-  ['water', 'water'],
-  ['water', 'hydrogen'],
-  ['hydrogen', 'fire'],
-  ['fire', 'carbon'],
-  ['water', 'fire'],
-  ['water', 'carbon'],
-  ['hydrogen', 'carbon'],
-]
+function normalizeHintKey(raw: string): string {
+  return raw.trim().toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ')
+}
+
+function getStarterPairIds(seed: SeedGraphData): Array<readonly [string, string]> {
+  const rawStarters = Array.isArray(seed.starters) ? seed.starters : []
+  const starters: string[] = []
+  const seen = new Set<string>()
+  for (let i = 0; i < rawStarters.length; i += 1) {
+    const id = rawStarters[i]
+    if (typeof id === 'string' && id.length > 0 && !seen.has(id)) {
+      seen.add(id)
+      starters.push(id)
+    }
+  }
+
+  const pairs: Array<readonly [string, string]> = []
+  for (let i = 0; i < starters.length; i += 1) {
+    pairs.push([starters[i], starters[i]])
+  }
+  for (let i = 0; i < starters.length; i += 1) {
+    for (let j = i + 1; j < starters.length; j += 1) {
+      pairs.push([starters[i], starters[j]])
+    }
+  }
+  return pairs
+}
+
+function findRecipeHintForBehavior(
+  seed: SeedGraphData,
+  targetBehavior: ElementBehavior,
+  defaultHint: string,
+): string {
+  if (!seed.recipes || !seed.elements) {
+    return defaultHint
+  }
+
+  const starterNames = new Map<string, ElementDef>()
+  if (Array.isArray(seed.starters)) {
+    for (let i = 0; i < seed.starters.length; i += 1) {
+      const id = seed.starters[i]
+      const el = seed.elements[id]
+      if (el) {
+        starterNames.set(normalizeHintKey(el.name), el)
+        starterNames.set(normalizeHintKey(el.id), el)
+      }
+    }
+  }
+
+  const allByName = new Map<string, ElementDef>()
+  const elemIds = Object.keys(seed.elements)
+  for (let i = 0; i < elemIds.length; i += 1) {
+    const el = seed.elements[elemIds[i]]
+    if (el) {
+      allByName.set(normalizeHintKey(el.name), el)
+      allByName.set(normalizeHintKey(el.id), el)
+    }
+  }
+
+  let anyRecipeHint: string | null = null
+  const recipeKeys = Object.keys(seed.recipes)
+  for (let i = 0; i < recipeKeys.length; i += 1) {
+    const rawKey = recipeKeys[i]
+    const resultId = seed.recipes[rawKey]
+    const resultEl = seed.elements[resultId]
+    if (!resultEl || resultEl.behavior !== targetBehavior) {
+      continue
+    }
+
+    const colonIdx = rawKey.lastIndexOf(':')
+    if (colonIdx === -1) continue
+    const pairPart = rawKey.slice(0, colonIdx)
+    const cond = rawKey.slice(colonIdx + 1)
+    const plusIdx = pairPart.indexOf('+')
+    if (plusIdx === -1) continue
+
+    const leftKey = normalizeHintKey(pairPart.slice(0, plusIdx))
+    const rightKey = normalizeHintKey(pairPart.slice(plusIdx + 1))
+    const condLabel =
+      cond === 'centrifuge' ? '+ Вихрь' : cond === 'impact' ? 'удар' : 'мягко'
+
+    const sA = starterNames.get(leftKey)
+    const sB = starterNames.get(rightKey)
+    if (sA && sB) {
+      if (sA.id === sB.id) {
+        return `2× ${sA.name} (${sA.code}) ${condLabel} → ${resultEl.name}`
+      }
+      return `${sA.name} (${sA.code}) + ${sB.name} (${sB.code}) ${condLabel} → ${resultEl.name}`
+    }
+
+    if (anyRecipeHint === null) {
+      const eA = allByName.get(leftKey)
+      const eB = allByName.get(rightKey)
+      if (eA && eB) {
+        anyRecipeHint =
+          eA.id === eB.id
+            ? `2× ${eA.name} (${eA.code}) ${condLabel} → ${resultEl.name}`
+            : `${eA.name} (${eA.code}) + ${eB.name} (${eB.code}) ${condLabel} → ${resultEl.name}`
+      }
+    }
+  }
+
+  return anyRecipeHint ?? defaultHint
+}
 
 function hasOwn(obj: Record<string, unknown>, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(obj, key)
@@ -258,24 +350,34 @@ export function getQuestCoachStep(
       const flaskOrbit = findFlaskByBehavior(flaskElements, 'orbit')
 
       if (!discoveredWell) {
+        const recipeHint = findRecipeHintForBehavior(
+          seed,
+          'gravity_well',
+          'Собери элемент с поведением ◎ (Грави-ядро)',
+        )
         return {
           questId,
           title,
           stepLabel: 'Шаг 1/3',
-          recipeHint: '2× Водород (H) + Вихрь → Протозвезда',
-          hintText: 'Шаг 1/3: Скрафти грави-ядро — 2× Водород (H) + Вихрь → Протозвезда',
+          recipeHint,
+          hintText: `Шаг 1/3: Скрафти грави-ядро — ${recipeHint}`,
           progressRatio: 0.1,
           isCompleted: false,
         }
       }
 
       if (!discoveredOrbit) {
+        const recipeHint = findRecipeHintForBehavior(
+          seed,
+          'orbit',
+          'Собери элемент с поведением ↻ (Орбита)',
+        )
         return {
           questId,
           title,
           stepLabel: 'Шаг 2/3',
-          recipeHint: 'Вода (Aq) + Водород (H) мягко → Электрон',
-          hintText: 'Шаг 2/3: Скрафти спутник — Вода (Aq) + Водород (H) мягко → Электрон',
+          recipeHint,
+          hintText: `Шаг 2/3: Скрафти спутник — ${recipeHint}`,
           progressRatio: 0.35,
           isCompleted: false,
         }
@@ -319,25 +421,34 @@ export function getQuestCoachStep(
       const flaskUnstable = findFlaskByBehavior(flaskElements, 'unstable')
 
       if (!discoveredSlow) {
+        const recipeHint = findRecipeHintForBehavior(
+          seed,
+          'time_slow',
+          'Собери элемент с поведением ❄ (Купол времени)',
+        )
         return {
           questId,
           title,
           stepLabel: 'Шаг 1/3',
-          recipeHint: '2× Вода (Aq) + Вихрь → Криоэфир',
-          hintText: 'Шаг 1/3: Получи купол времени — 2× Вода (Aq) + Вихрь → Криоэфир',
+          recipeHint,
+          hintText: `Шаг 1/3: Получи купол времени — ${recipeHint}`,
           progressRatio: 0.1,
           isCompleted: false,
         }
       }
 
       if (!discoveredUnstable) {
+        const recipeHint = findRecipeHintForBehavior(
+          seed,
+          'unstable',
+          'Собери элемент с поведением ✹ (Нестабильный)',
+        )
         return {
           questId,
           title,
           stepLabel: 'Шаг 2/3',
-          recipeHint: 'Огонь (Ig) + Уголь (C) мягко → Лава (или H + Ig удар → Взрыв)',
-          hintText:
-            'Шаг 2/3: Получи распад — Огонь (Ig) + Уголь (C) мягко → Лава (или H + Ig удар → Взрыв)',
+          recipeHint,
+          hintText: `Шаг 2/3: Получи распад — ${recipeHint}`,
           progressRatio: 0.35,
           isCompleted: false,
         }
@@ -376,13 +487,17 @@ export function getQuestCoachStep(
       const flaskSpark = findFlaskByBehavior(flaskElements, 'chain_spark')
 
       if (!discoveredSpark) {
+        const recipeHint = findRecipeHintForBehavior(
+          seed,
+          'chain_spark',
+          'Собери элемент с поведением ⚡ (Цепная искра)',
+        )
         return {
           questId,
           title,
           stepLabel: 'Шаг 1/2',
-          recipeHint: 'Вода (Aq) + Огонь (Ig) удар → Молния (или H + Ig мягко → Искра)',
-          hintText:
-            'Шаг 1/2: Получи искру — Вода (Aq) + Огонь (Ig) удар → Молния (или H + Ig мягко → Искра)',
+          recipeHint,
+          hintText: `Шаг 1/2: Получи искру — ${recipeHint}`,
           progressRatio: 0.15,
           isCompleted: false,
         }
@@ -439,14 +554,15 @@ export function getStarterTripletMatrix(
   seed: SeedGraphData,
   state: ProgressionSnapshot,
 ): RecipeTripletRow[] {
+  const starterPairs = getStarterPairIds(seed)
   const indexedRows: Array<{
     row: RecipeTripletRow
     bucket: number
     index: number
   }> = []
 
-  for (let i = 0; i < STARTER_PAIR_IDS.length; i += 1) {
-    const [aId, bId] = STARTER_PAIR_IDS[i]
+  for (let i = 0; i < starterPairs.length; i += 1) {
+    const [aId, bId] = starterPairs[i]
     const row: RecipeTripletRow = {
       aId,
       bId,

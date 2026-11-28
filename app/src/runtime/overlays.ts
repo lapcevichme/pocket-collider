@@ -632,6 +632,14 @@ export function createCollapseModal(callbacks: {
 }): CollapseModalHandle {
   const resultSig = signal<CollapseResult | null>(null)
   const totalArtifacts = callbacks.totalArtifacts ?? DEFAULT_TOTAL_ARTIFACTS
+  let sandboxHandled = false
+
+  const triggerSandbox = () => {
+    if (sandboxHandled) return
+    sandboxHandled = true
+    modal.hide()
+    callbacks.onSandbox()
+  }
 
   const shareBtn = UIButton(
     UIText('Поделиться открыткой').style({
@@ -653,9 +661,9 @@ export function createCollapseModal(callbacks: {
     })
 
   const sandboxBtn = UIButton(
-    UIText('Продолжить охоту за артефактами').style({
+    UIText('Выбрать мутатор (1 из 3) →').style({
       fontSize: 13,
-      color: TE_THEME.text.primary,
+      color: TE_THEME.text.onAccent,
       fontWeight: 'bold',
       textWrap: 'wrap',
       textAlign: 'center',
@@ -663,16 +671,15 @@ export function createCollapseModal(callbacks: {
   )
     .named('btn_collapse_sandbox')
     .style({
-      backgroundColor: TE_THEME.bg.surface,
+      backgroundColor: TE_THEME.accent.amber,
       borderWidth: 1,
-      borderColor: TE_THEME.border.strong,
-      padding: 11,
+      borderColor: TE_THEME.accent.amber,
+      padding: 12,
       borderRadius: TE_THEME.radius.md,
       justifyContent: 'center',
     })
     .onClick(() => {
-      modal.hide()
-      callbacks.onSandbox()
+      triggerSandbox()
     })
 
   const artifactCard = UIColumn(
@@ -744,11 +751,14 @@ export function createCollapseModal(callbacks: {
     backgroundColor: TE_THEME.bg.modal,
     borderWidth: 1,
     borderColor: TE_THEME.border.strong,
+  }).onDismiss(() => {
+    triggerSandbox()
   })
 
   return {
     modal,
     open(result: CollapseResult) {
+      sandboxHandled = false
       resultSig.value = result
       modal.show()
     },

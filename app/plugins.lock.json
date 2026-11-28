@@ -1,0 +1,10 @@
+{
+  "plugins": {
+    "camera": {
+      "repo": "letary/lecodes-plugins",
+      "tag": "v2.7.0",
+      "commit": "26ec7de85dd08c26586740dbb62908d9ee320b5e",
+      "version": "2.0.0"
+    }
+  }
+}

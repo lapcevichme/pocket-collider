@@ -26,6 +26,8 @@ const UNSTABLE_BLAST_RADIUS = 210
 const UNSTABLE_BLAST_MAX_DV = 820
 
 const SPARK_JUMP_RADIUS = 195
+const SPARK_CHAOS_RADIUS_SCALE = 1.45
+const SPARK_CHAOS_COOLDOWN_MS = 900
 const SPARK_IMPULSE_DV = 540
 
 export interface BehaviorCallbacks {
@@ -33,6 +35,7 @@ export interface BehaviorCallbacks {
   onDetonateBody: (body: ColliderBody, affectedCount: number) => void
   onSparkLightning: (fromX: number, fromY: number, toX: number, toY: number, color: string) => void
   onVibrate: (style: 'tick' | 'light' | 'medium' | 'heavy') => void
+  chainChaos?: boolean
 }
 
 function clampSpeed(vx: number, vy: number, maxSpeed: number): [number, number] {
@@ -360,10 +363,17 @@ export function triggerChainSpark(
   nowMs: number,
   cb: BehaviorCallbacks,
 ): void {
-  if (nowMs - source.lastSparkMs < PHYSICS_CONSTANTS.CHAIN_SPARK_BODY_COOLDOWN_MS) {
+  const cooldownMs = cb.chainChaos
+    ? SPARK_CHAOS_COOLDOWN_MS
+    : PHYSICS_CONSTANTS.CHAIN_SPARK_BODY_COOLDOWN_MS
+  if (nowMs - source.lastSparkMs < cooldownMs) {
     return
   }
   source.lastSparkMs = nowMs
+
+  const jumpRadius = cb.chainChaos
+    ? SPARK_JUMP_RADIUS * SPARK_CHAOS_RADIUS_SCALE
+    : SPARK_JUMP_RADIUS
 
   const visited = new Set<number>([source.instanceId])
   const queue: Array<{ from: ColliderBody; target: ColliderBody; ttl: number }> = [
@@ -409,9 +419,9 @@ export function triggerChainSpark(
     )
 
     if (hop.ttl > 1) {
-      // Find nearest unvisited neighbor within SPARK_JUMP_RADIUS.
+      // Find nearest unvisited neighbor within jumpRadius.
       let nextBody: ColliderBody | null = null
-      let bestDistSq = SPARK_JUMP_RADIUS * SPARK_JUMP_RADIUS
+      let bestDistSq = jumpRadius * jumpRadius
       for (const cand of allBodies) {
         if (visited.has(cand.instanceId) || cand.inPlasma) continue
         const cPos = cand.root.position

@@ -195,7 +195,7 @@ export function createReactionEngine(config: {
     return canonicalKey(aNameOrId, bNameOrId, condition, seed.synonyms)
   }
 
-  function resolveTier1(a: ElementDef, b: ElementDef, condition: Condition): SynthesisResult | null {
+  function resolveExactSeed(a: ElementDef, b: ElementDef, condition: Condition): SynthesisResult | null {
     const primaryKey = getCanonicalKey(a.name, b.name, condition)
 
     // Tier 1a: Exact match in seed.recipes (check both names and ids via canonicalKey).
@@ -224,7 +224,13 @@ export function createReactionEngine(config: {
       }
     }
 
-    // Tier 1b: Symmetric wildcard matching.
+    return null
+  }
+
+  function resolveWildcard(a: ElementDef, b: ElementDef, condition: Condition): SynthesisResult | null {
+    const primaryKey = getCanonicalKey(a.name, b.name, condition)
+
+    // Tier 1b: Symmetric wildcard matching (offline fallback before morpheme generator).
     for (let i = 0; i < seed.wildcards.length; i++) {
       const rule = seed.wildcards[i]
       if (rule.condition !== undefined && rule.condition !== condition) {
@@ -269,9 +275,13 @@ export function createReactionEngine(config: {
   }
 
   function resolveOfflineOnly(a: ElementDef, b: ElementDef, condition: Condition): SynthesisResult {
-    const tier1 = resolveTier1(a, b, condition)
-    if (tier1) {
-      return tier1
+    const exact = resolveExactSeed(a, b, condition)
+    if (exact) {
+      return exact
+    }
+    const wildcard = resolveWildcard(a, b, condition)
+    if (wildcard) {
+      return wildcard
     }
     return buildLocalFallbackResult(a, b, condition)
   }
@@ -281,52 +291,59 @@ export function createReactionEngine(config: {
     b: ElementDef,
     condition: Condition,
   ): Promise<SynthesisResult> {
-    const tier1 = resolveTier1(a, b, condition)
-    if (tier1) {
-      return tier1
+    // 1. Tier 1a: Exact curated recipe in seed.recipes.
+    const exact = resolveExactSeed(a, b, condition)
+    if (exact) {
+      return exact
     }
 
-    if (!transport) {
-      return buildLocalFallbackResult(a, b, condition)
-    }
+    // 2. Tier 2: Live backend LLM / server cache before offline wildcards.
+    if (transport) {
+      const reqA = normalizeName(a.name, seed.synonyms).length > 0 ? a.name : a.id
+      const reqB = normalizeName(b.name, seed.synonyms).length > 0 ? b.name : b.id
 
-    const reqA = normalizeName(a.name, seed.synonyms).length > 0 ? a.name : a.id
-    const reqB = normalizeName(b.name, seed.synonyms).length > 0 ? b.name : b.id
-
-    try {
-      const response = await transport.react({
-        a: reqA,
-        b: reqB,
-        condition,
-        lang: API_DEFAULTS.DEFAULT_LANG,
-      })
-
-      if (response && isValidElementShape(response.element)) {
-        const source =
-          response.source === 'cache' ||
-          response.source === 'llm' ||
-          response.source === 'server_fallback'
-            ? response.source
-            : 'llm'
-
-        const key =
-          typeof response.key === 'string' && response.key.length > 0
-            ? response.key
-            : getCanonicalKey(a.name, b.name, condition)
-
-        return {
-          key,
-          element: sanitizeElement(response.element),
+      try {
+        const response = await transport.react({
+          a: reqA,
+          b: reqB,
           condition,
-          is_first_discovery: Boolean(response.is_first_discovery),
-          cached: Boolean(response.cached),
-          source,
+          lang: API_DEFAULTS.DEFAULT_LANG,
+        })
+
+        if (response && isValidElementShape(response.element)) {
+          const source =
+            response.source === 'cache' ||
+            response.source === 'llm' ||
+            response.source === 'server_fallback'
+              ? response.source
+              : 'llm'
+
+          const key =
+            typeof response.key === 'string' && response.key.length > 0
+              ? response.key
+              : getCanonicalKey(a.name, b.name, condition)
+
+          return {
+            key,
+            element: sanitizeElement(response.element),
+            condition,
+            is_first_discovery: Boolean(response.is_first_discovery),
+            cached: Boolean(response.cached),
+            source,
+          }
         }
+      } catch {
+        // Seamless fallback to offline wildcards and morpheme generator.
       }
-    } catch {
-      // Seamless fallback to local morpheme generator on any transport failure.
     }
 
+    // 3. Offline Tier 1b: Wildcards.
+    const wildcard = resolveWildcard(a, b, condition)
+    if (wildcard) {
+      return wildcard
+    }
+
+    // 4. Offline Tier 3: Deterministic local morpheme fallback.
     return buildLocalFallbackResult(a, b, condition)
   }
 

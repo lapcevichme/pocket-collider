@@ -3,13 +3,15 @@
 // Keep synchronized with AGENTS.md, docs/SPEC.md, and docs/CONTRACTS.md.
 
 export const STORAGE_KEYS = {
-  PROGRESS: 'pocket_collider_v1:progress',
+  PROGRESS: 'pocket_collider_v3:progress',
   CLIENT_ID: 'pocket_collider_v1:client_id',
   SETTINGS: 'pocket_collider_v1:settings',
 } as const
 
 export const API_DEFAULTS = {
   TIMEOUT_MS: 3800,
+  JUDGE_TIMEOUT_MS: 3800,
+  SCAN_TIMEOUT_MS: 9500,
   DEFAULT_LANG: 'ru',
 } as const
 

@@ -4,7 +4,7 @@ import { PHYSICS_CONSTANTS } from '../domain/constants'
 import { TE_THEME } from './theme'
 import type { ChamberBounds } from './types'
 
-const TOP_HUD_MARGIN_PX = 104
+const TOP_HUD_MARGIN_PX = 142
 const BOTTOM_DOCK_MARGIN_PX = 132
 const SIDE_MARGIN_PX = 16
 const WALL_THICKNESS_PX = 120
@@ -250,7 +250,7 @@ export class HitStopController {
     return this.active
   }
 
-  trigger(durationMs = PHYSICS_CONSTANTS.HIT_STOP_MS): void {
+  trigger(durationMs: number = PHYSICS_CONSTANTS.HIT_STOP_MS): void {
     const now = Date.now()
     this.endAtMs = Math.max(this.endAtMs, now + durationMs)
     if (!this.active) {

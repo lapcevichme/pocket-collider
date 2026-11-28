@@ -64,6 +64,10 @@ export class TouchInputController {
     nearestDist: number
   }) => void
 
+  private defaultBounce = DEFAULT_BOUNCE
+  private singularityPullScale = 1
+  private singularityRadiusScale = 1
+
   constructor(opts: {
     scene: Scene2D
     bounds: ChamberBounds
@@ -89,6 +93,15 @@ export class TouchInputController {
 
   hasActiveDrag(): boolean {
     return this.drags.size > 0
+  }
+
+  setDefaultBounce(bounce: number): void {
+    this.defaultBounce = bounce
+  }
+
+  setSingularityMultipliers(pullScale: number, radiusScale: number): void {
+    this.singularityPullScale = pullScale
+    this.singularityRadiusScale = radiusScale
   }
 
   getDraggedBodies(): ColliderBody[] {
@@ -201,8 +214,10 @@ export class TouchInputController {
 
   private startDrag(ev: TouchStartEvent, body: ColliderBody, wx: number, wy: number): void {
     const pointerId = ev.pointerId
+    const now = Date.now()
     body.isDragging = true
     body.dragPointerId = pointerId
+    body.lastTouchedAtMs = now
 
     const phys = body.root.get(Physics2D)
     if (phys) {
@@ -216,7 +231,6 @@ export class TouchInputController {
       body.radius,
       this.bounds,
     )
-    const now = Date.now()
     const drag: ActiveDrag = {
       pointerId,
       bodyId: body.instanceId,
@@ -325,7 +339,7 @@ export class TouchInputController {
       if (!body || body.isDragging || body.inPlasma) continue
       const phys = body.root.get(Physics2D)
       if (phys) {
-        phys.bounce = DEFAULT_BOUNCE
+        phys.bounce = this.defaultBounce
       }
     }
 
@@ -343,11 +357,12 @@ export class TouchInputController {
   private releaseBodyState(body: ColliderBody): void {
     body.isDragging = false
     body.dragPointerId = null
+    body.lastTouchedAtMs = Date.now()
     if (body.inPlasma) return
     const phys = body.root.get(Physics2D)
     if (phys) {
       phys.gravityScale = body.element.gravity_scale
-      phys.bounce = DEFAULT_BOUNCE
+      phys.bounce = this.defaultBounce
       phys.awake = true
     }
   }
@@ -533,8 +548,9 @@ export class TouchInputController {
       if (!sing.active) continue
 
       sing.phase += dt * 5.2
+      const effectiveRadius = SINGULARITY_RADIUS_PX * this.singularityRadiusScale
       if (sing.ringPath) {
-        const pulseR = 36 + Math.sin(sing.phase * 1.4) * 8
+        const pulseR = (36 + Math.sin(sing.phase * 1.4) * 8) * Math.min(1.4, this.singularityRadiusScale)
         sing.ringPath.position = [sing.worldX, sing.worldY]
         sing.ringPath.points = buildRingArcPoints(pulseR, sing.phase, sing.phase + Math.PI * 1.55)
       }
@@ -547,18 +563,18 @@ export class TouchInputController {
         const dx = sing.worldX - pos.x
         const dy = sing.worldY - pos.y
         const distSq = dx * dx + dy * dy
-        if (distSq < 16 || distSq > SINGULARITY_RADIUS_PX * SINGULARITY_RADIUS_PX) continue
+        if (distSq < 16 || distSq > effectiveRadius * effectiveRadius) continue
 
         const dist = Math.sqrt(distSq)
-        const falloff = 1 - dist / SINGULARITY_RADIUS_PX
+        const falloff = 1 - dist / effectiveRadius
         const nx = dx / dist
         const ny = dy / dist
         const tx = -ny
         const ty = nx
 
         const vel = phys.velocity
-        const pull = SINGULARITY_PULL_ACCEL * (0.35 + falloff * 0.85) * dt
-        const swirl = SINGULARITY_SWIRL_ACCEL * falloff * dt
+        const pull = SINGULARITY_PULL_ACCEL * this.singularityPullScale * (0.35 + falloff * 0.85) * dt
+        const swirl = SINGULARITY_SWIRL_ACCEL * Math.min(1.5, this.singularityPullScale) * falloff * dt
         phys.velocity = clampVelocity(
           vel.x + nx * pull + tx * swirl,
           vel.y + ny * pull + ty * swirl,

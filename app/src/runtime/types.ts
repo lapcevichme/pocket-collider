@@ -45,6 +45,7 @@ export interface ColliderBody {
   nameLabel: Text2D
   auraPath: Path2D
   bornAtMs: number
+  lastTouchedAtMs: number
   inPlasma: boolean
   isDragging: boolean
   dragPointerId: number | null

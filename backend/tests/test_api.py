@@ -202,6 +202,18 @@ def test_v3_cache_isolation_from_legacy_v2_rows(
     make_test_client: Callable[..., TestClient],
     tmp_path: Path,
 ) -> None:
+    seed_data = json.loads(
+        (Path(__file__).resolve().parent.parent.parent / "app" / "data" / "seed_graph.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    expected_v3_seed_recipes = len(seed_data.get("recipes", {}))
+    sample_recipe_key, sample_result_id = next(iter(seed_data["recipes"].items()))
+    pair_part, sample_cond = sample_recipe_key.rsplit(":", 1)
+    sample_a, sample_b = pair_part.split("+", 1)
+    sample_el = seed_data["elements"][sample_result_id]
+    stale_flavor = "Сухой научный элемент V2."
+
     db_path = tmp_path / "legacy_volume.db"
     # Pre-populate a V2 database WITHOUT namespace column and with unnamespaced recipes.
     conn = sqlite3.connect(str(db_path))
@@ -233,25 +245,44 @@ def test_v3_cache_isolation_from_legacy_v2_rows(
             is_first_discovery INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
-        INSERT INTO elements (id, name, name_norm, code, shape, color_primary, color_secondary, behavior, mass, gravity_scale, radius, flavor, source)
-        VALUES
-            ('diamond', 'Алмаз', 'алмаз', 'Dm', 'crystal', '#38BDF8', '#E0F2FE', 'neutral', 3.0, 1.2, 24, 'Сухой научный алмаз V2.', 'seed'),
-            ('v2_hydrocarbon', 'Аквауглерод', 'аквауглерод', 'Ac', 'orb', '#60A5FA', '#DBEAFE', 'neutral', 1.4, 0.5, 22, 'Скучный элемент из V2.', 'llm');
-        INSERT INTO recipes (recipe_key, input_a, input_b, condition, result_id, source, is_first_discovery)
-        VALUES
-            ('уголь+уголь:impact', 'уголь', 'уголь', 'impact', 'diamond', 'seed', 0),
-            ('кофе+уголь:impact', 'кофе', 'уголь', 'impact', 'v2_hydrocarbon', 'llm', 1);
         """
+    )
+    conn.execute(
+        """
+        INSERT INTO elements (id, name, name_norm, code, shape, color_primary, color_secondary, behavior, mass, gravity_scale, radius, flavor, source)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'seed')
+        """,
+        (
+            sample_el["id"],
+            sample_el["name"],
+            sample_el["name"].lower().replace("ё", "е"),
+            sample_el["code"],
+            sample_el["shape"],
+            sample_el["color_primary"],
+            sample_el["color_secondary"],
+            sample_el["behavior"],
+            sample_el["mass"],
+            sample_el["gravity_scale"],
+            sample_el["radius"],
+            stale_flavor,
+        ),
+    )
+    conn.execute(
+        """
+        INSERT INTO elements (id, name, name_norm, code, shape, color_primary, color_secondary, behavior, mass, gravity_scale, radius, flavor, source)
+        VALUES ('v2_hydrocarbon', 'Аквауглерод', 'аквауглерод', 'Ac', 'orb', '#60A5FA', '#DBEAFE', 'neutral', 1.4, 0.5, 22, 'Скучный элемент из V2.', 'llm')
+        """
+    )
+    conn.execute(
+        """
+        INSERT INTO recipes (recipe_key, input_a, input_b, condition, result_id, source, is_first_discovery)
+        VALUES (?, ?, ?, ?, ?, 'seed', 0),
+               ('кофе+уголь:impact', 'кофе', 'уголь', 'impact', 'v2_hydrocarbon', 'llm', 1)
+        """,
+        (sample_recipe_key, sample_a, sample_b, sample_cond, sample_result_id),
     )
     conn.commit()
     conn.close()
-
-    seed_data = json.loads(
-        (Path(__file__).resolve().parent.parent.parent / "app" / "data" / "seed_graph.json").read_text(
-            encoding="utf-8"
-        )
-    )
-    expected_v3_seed_recipes = len(seed_data.get("recipes", {}))
 
     llm_calls = {"n": 0}
 
@@ -292,14 +323,14 @@ def test_v3_cache_isolation_from_legacy_v2_rows(
         health = client.get("/api/v1/health").json()
         assert health["cached_recipes"] == expected_v3_seed_recipes
 
-        # Seed sync updated diamond with the active seed_graph.json flavor.
-        r_diamond = client.post(
+        # Seed sync updated sample_el with the active seed_graph.json flavor.
+        r_seed = client.post(
             "/api/v1/react",
-            json={"a": "Уголь", "b": "Уголь", "condition": "impact", "lang": "ru"},
+            json={"a": sample_a, "b": sample_b, "condition": sample_cond, "lang": "ru"},
         )
-        assert r_diamond.status_code == 200
-        assert r_diamond.json()["element"]["flavor"] == seed_data["elements"]["diamond"]["flavor"]
-        assert r_diamond.json()["element"]["flavor"] != "Сухой научный алмаз V2."
+        assert r_seed.status_code == 200
+        assert r_seed.json()["element"]["flavor"] == sample_el["flavor"]
+        assert r_seed.json()["element"]["flavor"] != stale_flavor
 
         # Old V2 unnamespaced LLM recipe 'кофе+уголь:impact' must NOT shadow V3!
         # Unless seed_graph.json itself defines кофе+уголь:impact, it must hit V3 LLM.

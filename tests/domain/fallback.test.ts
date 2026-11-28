@@ -19,8 +19,9 @@ describe('generateLocalFallback', () => {
   const elements = Object.values(seed.elements)
 
   it('is strictly deterministic and symmetric across repeated calls', () => {
-    const a = seed.elements.hydrogen
-    const b = seed.elements.fire
+    const a = seed.elements[seed.starters[0]]
+    const b = seed.elements[seed.starters[1]]
+    assert.ok(a && b, 'Expected at least 2 starter elements in seed')
     for (const cond of CONDITIONS) {
       const first = generateLocalFallback(a, b, cond)
       const second = generateLocalFallback(a, b, cond)
@@ -44,7 +45,9 @@ describe('generateLocalFallback', () => {
   })
 
   it('preserves active behavior when at least one input is non-neutral', () => {
-    const neutralEl = seed.elements.water
+    const neutralEl =
+      elements.find((e) => e.behavior === 'neutral') ?? seed.elements[seed.starters[0]]
+    assert.ok(neutralEl, 'Expected at least one neutral element in seed')
     for (const activeBehavior of ACTIVE_BEHAVIORS) {
       const activeEl = elements.find((e) => e.behavior === activeBehavior)
       assert.ok(activeEl, `Missing seed element for behavior ${activeBehavior}`)

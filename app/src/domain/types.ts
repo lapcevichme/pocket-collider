@@ -67,8 +67,76 @@ export interface ReactApiResponse {
   source?: 'cache' | 'llm' | 'server_fallback'
 }
 
+export type JudgeReactionTag = 'genius' | 'chaos' | 'fail' | 'meh'
+
+export type OrderHintMode = 'any' | 'gentle' | 'impact' | 'centrifuge'
+
+export interface OrderDef {
+  id: string
+  caller: string
+  prompt: string
+  shortPrompt: string
+  hintMode: OrderHintMode
+  preferredBehaviors: ElementBehavior[]
+  preferredKeywords: string[]
+  antiKeywords?: string[]
+}
+
+export interface JudgeApiRequest {
+  order_id: string
+  order_text: string
+  element: ElementDef
+  lang: 'ru'
+}
+
+export interface JudgeApiResponse {
+  score: number
+  verdict: string
+  reaction_tag: JudgeReactionTag
+  resonance_bonus: number
+  source?: 'llm' | 'server_fallback' | 'local_offline'
+}
+
+export interface ScanApiResponse {
+  element: ElementDef
+  detected_object?: string
+  source?: 'vision_llm' | 'llm' | 'server_fallback'
+}
+
 export interface ReactionTransport {
   react(request: ReactApiRequest): Promise<ReactApiResponse | null>
+  judgeOrder?(request: JudgeApiRequest): Promise<JudgeApiResponse | null>
+  scanPhoto?(photo: unknown): Promise<ScanApiResponse | null>
+}
+
+export type MutatorId =
+  | 'antigravity'
+  | 'explosive_bounce'
+  | 'hyper_magnet'
+  | 'chain_chaos'
+  | 'turbo_vortex'
+  | 'heavy_anvil'
+
+export interface MutatorDef {
+  id: MutatorId
+  name: string
+  badge: string
+  description: string
+  accentColor: string
+  unlockElementId: string
+}
+
+export type PerformanceEffectId =
+  | 'turbo_panic'
+  | 'antigrav_burst'
+  | 'shockwave'
+  | 'slowmo_zen'
+
+export interface PerformanceEffectDef {
+  id: PerformanceEffectId
+  label: string
+  durationMs: number
+  accentColor: string
 }
 
 export interface WildcardMatcher {
@@ -113,6 +181,7 @@ export interface SuperArtifactDef {
 export interface SeedGraphData {
   version: number
   starters: string[]
+  unlock_elements?: string[]
   elements: Record<string, ElementDef>
   synonyms: Record<string, string>
   recipes: Record<string, string>
@@ -153,6 +222,11 @@ export interface ProgressionSnapshot {
   formulas: DiscoveredFormula[]
   quests: QuestProgress[]
   unlockedArtifacts: string[]
+  activeMutatorId: MutatorId | null
+  completedOrderIds: string[]
+  currentOrderIndex: number
+  bestJudgeScore: number
+  collapseCycle: number
 }
 
 export interface ProgressionUpdate {

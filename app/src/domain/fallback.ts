@@ -1,8 +1,26 @@
-// Deterministic local morpheme fallback generator (Tier 3 offline synthesis).
+// Deterministic local comedy fallback generator (Tier 3 offline synthesis).
 // Pure TypeScript: zero external npm imports, zero LeCodes SDK globals, no Intl.
 // Strictly satisfies shared/element.schema.json.
 
 import type { Condition, ElementBehavior, ElementDef, ElementShape } from './types'
+
+type ThemeKey =
+  | 'cat'
+  | 'coffee'
+  | 'fire'
+  | 'water'
+  | 'air'
+  | 'earth'
+  | 'electric'
+  | 'money'
+  | 'space'
+  | 'deadline'
+
+interface ThemeVocab {
+  readonly adjectives: readonly string[]
+  readonly nouns: readonly string[]
+  readonly flavors: readonly string[]
+}
 
 const ALL_SHAPES: readonly ElementShape[] = [
   'orb',
@@ -32,39 +50,140 @@ const CENTRIFUGE_ACTIVE_BEHAVIORS: readonly ElementBehavior[] = [
   'time_slow',
 ]
 
-const GENTLE_PREFIXES = ['Сплав', 'Эфир', 'Синтез', 'Флюид', 'Конденсат', 'Кристалл'] as const
-const IMPACT_ADJECTIVES = ['Ударный', 'Квантовый', 'Плазменный', 'Импульсный', 'Искровой', 'Барионный'] as const
-const CENTRIFUGE_ADJECTIVES = ['Вихревой', 'Кристальный', 'Орбитальный', 'Спиновый', 'Тороидный', 'Циклонный'] as const
+const THEME_VOCAB: Record<ThemeKey, ThemeVocab> = {
+  cat: {
+    adjectives: ['Пушистый', 'Усатый', 'Мурчащий', 'Наглый', 'Шкодный'],
+    nouns: ['клубок', 'хвост', 'тыгыдык', 'мурлык', 'коготь'],
+    flavors: [
+      'Лапки поучаствовали в синтезе без твоего спроса.',
+      'В три часа ночи эта штука активируется сама.',
+    ],
+  },
+  coffee: {
+    adjectives: ['Бодрый', 'Крепкий', 'Пенный', 'Горький', 'Остывший'],
+    nouns: ['глоток', 'настой', 'сироп', 'осадок', 'напиток'],
+    flavors: [
+      'На вкус как третий эспрессо перед сдачей проекта.',
+      'Бодрит даже тех, кто спал последний раз во вторник.',
+    ],
+  },
+  fire: {
+    adjectives: ['Жаркий', 'Горелый', 'Дымный', 'Палёный', 'Острый'],
+    nouns: ['уголь', 'пепел', 'жар', 'огонёк', 'пригар'],
+    flavors: [
+      'Подогрело так, что сработал датчик на кухне.',
+      'Решило проблему радикально, но слегка подкоптило.',
+    ],
+  },
+  water: {
+    adjectives: ['Мокрый', 'Сырой', 'Скользкий', 'Пенный', 'Прохладный'],
+    nouns: ['потоп', 'пар', 'туман', 'ручей', 'брызг'],
+    flavors: [
+      'Пролилось ровно туда, где лежала техника.',
+      'Сыровато, но освежает лучше утреннего ветра.',
+    ],
+  },
+  air: {
+    adjectives: ['Летучий', 'Сквозной', 'Воздушный', 'Шумный', 'Лёгкий'],
+    nouns: ['ветерок', 'сквозняк', 'вихрь', 'поток', 'свист'],
+    flavors: [
+      'Дует прямо в шею, но формально это проветривание.',
+      'Почти невесомая штука, улетает при первом вздохе.',
+    ],
+  },
+  earth: {
+    adjectives: ['Пыльный', 'Твёрдый', 'Грязный', 'Каменный', 'Упрямый'],
+    nouns: ['камень', 'ком', 'песок', 'кактус', 'пыльник'],
+    flavors: [
+      'Надёжно как бетон и не требует обновлений по воздуху.',
+      'Осело на дно с видом абсолютного упрямства.',
+    ],
+  },
+  electric: {
+    adjectives: ['Искрящий', 'Токовый', 'Замкнутый', 'Бодрящий', 'Глючный'],
+    nouns: ['разряд', 'импульс', 'контакт', 'глюк', 'сигнал'],
+    flavors: [
+      'Щёлкает статикой и сбивает соседний Wi-Fi.',
+      'Напряжение выросло, но розетка пока держится.',
+    ],
+  },
+  money: {
+    adjectives: ['Дорогой', 'Бюджетный', 'Халявный', 'Платный', 'Ценный'],
+    nouns: ['чек', 'кэшбэк', 'налог', 'бонус', 'ценник'],
+    flavors: [
+      'Выглядит солидно, а исчезает к вечеру пятницы.',
+      'Инвестиция сомнительная, зато с кэшбэком.',
+    ],
+  },
+  space: {
+    adjectives: ['Орбитальный', 'Звёздный', 'Вакуумный', 'Невесомый', 'Дальний'],
+    nouns: ['спутник', 'вакуум', 'метеор', 'кратер', 'виток'],
+    flavors: [
+      'Улетело на дальнюю орбиту подальше от бытовухи.',
+      'Космический масштаб, но без бюджета НАСА.',
+    ],
+  },
+  deadline: {
+    adjectives: ['Срочный', 'Горящий', 'Офисный', 'Пятничный', 'Нервный'],
+    nouns: ['отчёт', 'созвон', 'костыль', 'тикет', 'аврал'],
+    flavors: [
+      'Собрано на коленке за пять минут до ревью.',
+      'В статусе «Почти готово» уже третью неделю.',
+    ],
+  },
+}
 
-const CONSONANT_SUFFIXES = ['ит', 'он', 'ид', 'ар', 'ор'] as const
-const VOWEL_SUFFIXES = ['ген', 'трон', 'лит', 'зон', 'тон'] as const
-const FALLBACK_STEMS = ['квант', 'фотон', 'эфир', 'плазм', 'атом', 'спектр', 'крист', 'неон'] as const
+const GENERAL_ADJECTIVES: Record<Condition, readonly string[]> = {
+  gentle: ['Тихий', 'Сонный', 'Уютный', 'Мягкий', 'Вялый', 'Тёплый'],
+  impact: ['Резкий', 'Ударный', 'Шумный', 'Дерзкий', 'Лихой', 'Крепкий'],
+  centrifuge: ['Взбитый', 'Вихревой', 'Густой', 'Кручёный', 'Шальной', 'Сбитый'],
+}
+
+const GENERAL_NOUNS = [
+  'гибрид',
+  'компот',
+  'рецепт',
+  'эффект',
+  'курьёз',
+  'прикол',
+  'сюжет',
+  'бутер',
+] as const
+
+const SHORT_SAFE_NOUNS = ['пар', 'сок', 'чек', 'код', 'глюк', 'ком'] as const
+
+const CONSONANT_SUFFIXES = ['ик', 'ок', 'ец'] as const
+const VOWEL_SUFFIXES = ['ник', 'чик', 'чок'] as const
+const FALLBACK_STEMS = ['смес', 'состав', 'сплав', 'гибрид', 'прикол', 'эффект'] as const
 
 const CONDITION_FLAVORS: Record<Condition, readonly string[]> = {
   gentle: [
-    'Мягкий синтез дал устойчивую новую форму.',
-    'Спокойное слияние породило редкий композит.',
-    'Равновесная реакция с плотной структурой.',
+    'Слиплось само, без регистрации и лишних вопросов.',
+    'Тихий компромисс, за который почти не стыдно.',
+    'Сварено на минималках, но вроде бы держится.',
+    'Никто не пострадал, кроме здравого смысла.',
   ],
   impact: [
-    'Сверхбыстрый удар сжал материю в новый сплав.',
-    'Кинетический импульс перестроил решётку.',
-    'Энергия столкновения породила плотный сгусток.',
+    'Шарахнуло так, что проснулись даже соседи снизу.',
+    'Чинили с размаху — получилось неожиданно годно.',
+    'Ударный метод сработал быстрее любого ТЗ.',
+    'Сжалось от испуга в нечто подозрительно плотное.',
   ],
   centrifuge: [
-    'Вихрь коллайдера закрутил частицы в ядро.',
-    'Центробежное поле собрало новый элемент.',
-    'Синтез в вихре стабилизировал материю.',
+    'Взбито в вихре до полной потери исходной формы.',
+    'После трёх кругов в центрифуге уже почти не мутит.',
+    'Скрутило в бараний рог, зато эффективно.',
+    'Вихрь перемешал всё, даже планы на спокойный вечер.',
   ],
 }
 
 const BEHAVIOR_FLAVORS: Partial<Record<ElementBehavior, string>> = {
-  gravity_well: 'Тяжёлое ядро притягивает соседние частицы.',
-  repel: 'Упругое поле мягко отталкивает материю.',
-  orbit: 'Стремится занять устойчивую орбиту в колбе.',
-  unstable: 'Нестабильный сгусток на пороге детонации.',
-  chain_spark: 'Передаёт электрический импульс по цепочке.',
-  time_slow: 'Замедляет движение частиц в своём куполе.',
+  gravity_well: 'Тянет к себе всё вокруг, включая чужие задачи.',
+  repel: 'Личные границы шире, чем у интроверта в лифте.',
+  orbit: 'Кружится как курьер, который не нашёл подъезд.',
+  unstable: 'Тикает как дедлайн в пятницу в 17:55.',
+  chain_spark: 'Передаёт разряд быстрее, чем правки в чате.',
+  time_slow: 'Всё вокруг тормозит, как утро понедельника.',
 }
 
 function fnv1a32(input: string, seed = 0x811c9dc5): number {
@@ -87,7 +206,7 @@ function round2(value: number): number {
 function hexToRgb(hex: string): [number, number, number] {
   const match = /^#([0-9a-fA-F]{6})$/.exec(hex.trim())
   if (!match) {
-    return [96, 165, 250]
+    return [184, 132, 90]
   }
   const intVal = parseInt(match[1], 16)
   return [(intVal >> 16) & 0xff, (intVal >> 8) & 0xff, intVal & 0xff]
@@ -129,7 +248,7 @@ function hueToChannel(p: number, q: number, t: number): number {
 }
 
 function hslToHex(h: number, s: number, l: number): string {
-  const hn = ((h % 360) + 360) % 360 / 360
+  const hn = (((h % 360) + 360) % 360) / 360
   const sn = clamp(s, 0, 1)
   const ln = clamp(l, 0, 1)
 
@@ -186,12 +305,12 @@ function blendColors(
     baseHue = h1 + dh * 0.5 + conditionHueBias + hashHueJitter
   }
 
-  // Enforce bright visibility on dark background: L >= 0.52, S >= 0.48 even after 8-bit rounding.
-  const primaryS = clamp((s1 + s2) / 2, 0.50, 0.92)
-  const primaryL = clamp((l1 + l2) / 2, 0.54, 0.76)
+  // Keep Teenage Engineering / Braun matte enamel readability on dark backgrounds.
+  const primaryS = clamp((s1 + s2) / 2, 0.48, 0.86)
+  const primaryL = clamp((l1 + l2) / 2, 0.52, 0.74)
 
   const secondaryHue = baseHue + 8
-  const secondaryS = clamp(primaryS * 0.85, 0.42, 0.90)
+  const secondaryS = clamp(primaryS * 0.82, 0.40, 0.88)
   const secondaryL = clamp(Math.max(primaryL + 0.22, 0.80), 0.80, 0.92)
 
   return {
@@ -202,6 +321,32 @@ function blendColors(
 
 function isRussianVowel(ch: string): boolean {
   return 'аеиоуыэюя'.indexOf(ch) !== -1
+}
+
+function detectThemes(el: ElementDef): ThemeKey[] {
+  const text = `${el.id} ${el.name}`.toLowerCase().replace(/ё/g, 'е')
+  const matched: ThemeKey[] = []
+
+  if (/(cat|кот|кош|мур|тыгыд|мяу|шерст)/.test(text)) matched.push('cat')
+  if (/(coffee|кофе|латте|эспрес|капуч|раф|турк|чай|кружк)/.test(text)) matched.push('coffee')
+  if (/(fire|огон|огн|жар|плам|дым|горя|горит|пеп|шашлык|кост|лав|взрыв)/.test(text)) {
+    matched.push('fire')
+  }
+  if (/(water|вод|луж|пар|дожд|мокр|туч|лед|гололед|кефир|суп)/.test(text)) matched.push('water')
+  if (/(air|воздух|ветер|облак|туч|сквозняк)/.test(text)) matched.push('air')
+  if (/(earth|земл|гряз|камен|песок|кактус|коробк)/.test(text)) matched.push('earth')
+  if (/(electr|электр|молни|искр|ток|розет|вайфай|впн|экран|робот|микроволн|батар)/.test(text)) {
+    matched.push('electric')
+  }
+  if (/(money|деньг|денег|зарплат|ипотек|крипт|чек|бюджет|сверхуроч)/.test(text)) {
+    matched.push('money')
+  }
+  if (/(space|космос|орбит|звезд|дыра|невесом|метеор|галакт)/.test(text)) matched.push('space')
+  if (/(deadline|дедлайн|созвон|спринт|баг|код|прод|отчет|работ|офис|тикет|кранч|сесси|диплом|будильник)/.test(text)) {
+    matched.push('deadline')
+  }
+
+  return matched
 }
 
 function extractRussianStem(name: string, hash: number): string {
@@ -215,11 +360,11 @@ function extractRussianStem(name: string, hash: number): string {
     }
   }
 
-  if (best.length < 2) {
+  if (best.length < 3) {
     return FALLBACK_STEMS[hash % FALLBACK_STEMS.length]
   }
 
-  let stem = best.replace(/(ий|ый|ой|ая|ое|ие|ые|ия|ие|ь|й)$/, '')
+  let stem = best.replace(/(ий|ый|ой|ая|ое|ие|ые|ия|ь|й)$/, '')
   if (stem.length < 3) {
     stem = best
   }
@@ -235,43 +380,61 @@ function extractRussianStem(name: string, hash: number): string {
   return stem
 }
 
-function buildMorphemeName(
+function pickGroundThemedName(
   first: ElementDef,
   second: ElementDef,
   condition: Condition,
+  themesA: readonly ThemeKey[],
+  themesB: readonly ThemeKey[],
   hash1: number,
   hash2: number,
 ): string {
-  const stemA = extractRussianStem(first.name, hash1)
-  const stemB = extractRussianStem(second.name, hash2)
-  const chosenStem = (hash1 & 1) === 0 ? stemA : stemB
+  const condAdjs = GENERAL_ADJECTIVES[condition]
+  const themeA = themesA.length > 0 ? themesA[hash1 % themesA.length] : null
+  const themeB = themesB.length > 0 ? themesB[hash2 % themesB.length] : null
 
-  const endsWithVowel = isRussianVowel(chosenStem[chosenStem.length - 1])
-  const suffix = endsWithVowel
-    ? VOWEL_SUFFIXES[hash2 % VOWEL_SUFFIXES.length]
-    : CONSONANT_SUFFIXES[hash2 % CONSONANT_SUFFIXES.length]
-  const rootNoun = `${chosenStem}${suffix}`
-
-  let candidate: string
-  if (condition === 'gentle') {
-    const prefix = GENTLE_PREFIXES[hash1 % GENTLE_PREFIXES.length]
-    candidate = `${prefix} ${rootNoun}а`
-  } else if (condition === 'impact') {
-    const adj = IMPACT_ADJECTIVES[hash1 % IMPACT_ADJECTIVES.length]
-    candidate = `${adj} ${rootNoun}`
+  // Pick modifier grounded in themeA (or condition if unthemed).
+  let adj: string
+  if (themeA && (hash1 % 4) !== 0) {
+    const list = THEME_VOCAB[themeA].adjectives
+    adj = list[hash1 % list.length]
   } else {
-    const adj = CENTRIFUGE_ADJECTIVES[hash1 % CENTRIFUGE_ADJECTIVES.length]
-    candidate = `${adj} ${rootNoun}`
+    adj = condAdjs[hash1 % condAdjs.length]
   }
 
+  // Pick noun grounded in themeB (never using cat nouns unless an input actually has cat theme).
+  let noun: string
+  if (themeB && (hash2 % 5) !== 0) {
+    const list = THEME_VOCAB[themeB].nouns
+    noun = list[hash2 % list.length]
+  } else if (themeA && (hash2 % 3) !== 0) {
+    const list = THEME_VOCAB[themeA].nouns
+    noun = list[hash2 % list.length]
+  } else if ((hash2 & 3) === 0) {
+    const chosen = (hash1 & 1) === 0 ? first.name : second.name
+    const stem = extractRussianStem(chosen, hash2)
+    const endsWithVowel = isRussianVowel(stem[stem.length - 1])
+    const suffix = endsWithVowel
+      ? VOWEL_SUFFIXES[hash2 % VOWEL_SUFFIXES.length]
+      : CONSONANT_SUFFIXES[hash2 % CONSONANT_SUFFIXES.length]
+    noun = `${stem}${suffix}`
+  } else {
+    noun = GENERAL_NOUNS[hash2 % GENERAL_NOUNS.length]
+  }
+
+  let candidate = `${adj} ${noun}`
   if (/двойн/i.test(candidate)) {
-    candidate = `Квант ${rootNoun}`
+    candidate = `Запасной ${SHORT_SAFE_NOUNS[hash2 % SHORT_SAFE_NOUNS.length]}`
+  }
+  if (candidate.length > 22) {
+    const shortNoun = SHORT_SAFE_NOUNS[hash2 % SHORT_SAFE_NOUNS.length]
+    candidate = `${adj} ${shortNoun}`
   }
   if (candidate.length > 22) {
     candidate = candidate.slice(0, 22).trim()
   }
   if (candidate.length < 2) {
-    candidate = 'Квантон'
+    candidate = 'Странный гибрид'
   }
   return candidate.charAt(0).toUpperCase() + candidate.slice(1)
 }
@@ -342,11 +505,25 @@ function pickShape(
   return ALL_SHAPES[hash % ALL_SHAPES.length]
 }
 
-function buildFlavor(behavior: ElementBehavior, condition: Condition, hash: number): string {
+function buildFlavor(
+  behavior: ElementBehavior,
+  condition: Condition,
+  themesA: readonly ThemeKey[],
+  themesB: readonly ThemeKey[],
+  hash: number,
+): string {
   const behaviorFlavor = BEHAVIOR_FLAVORS[behavior]
-  if (behavior !== 'neutral' && behaviorFlavor && (hash & 1) === 0) {
+  if (behavior !== 'neutral' && behaviorFlavor && (hash % 3) === 0) {
     return behaviorFlavor.slice(0, 64)
   }
+
+  const combinedThemes = [...themesA, ...themesB]
+  if (combinedThemes.length > 0 && (hash & 1) === 0) {
+    const pickedTheme = combinedThemes[hash % combinedThemes.length]
+    const themeFlavors = THEME_VOCAB[pickedTheme].flavors
+    return themeFlavors[hash % themeFlavors.length].slice(0, 64)
+  }
+
   const pool = CONDITION_FLAVORS[condition]
   return pool[hash % pool.length].slice(0, 64)
 }
@@ -368,6 +545,8 @@ export function generateLocalFallback(
   const hash1 = fnv1a32(seedStr, 0x811c9dc5)
   const hash2 = fnv1a32(seedStr, 0x9e3779b9)
 
+  const themesA = detectThemes(first)
+  const themesB = detectThemes(second)
   const colors = blendColors(first.color_primary, second.color_primary, condition, hash1)
   const behavior = pickBehavior(first, second, condition, hash2)
   const shape = pickShape(first, second, condition, hash1 >>> 4)
@@ -386,7 +565,7 @@ export function generateLocalFallback(
 
   return {
     id: buildId(first, second, condition, hash1),
-    name: buildMorphemeName(first, second, condition, hash1, hash2),
+    name: pickGroundThemedName(first, second, condition, themesA, themesB, hash1, hash2),
     code: buildCode(first, second, condition, hash2),
     shape,
     color_primary: colors.primary,
@@ -395,6 +574,6 @@ export function generateLocalFallback(
     mass,
     gravity_scale,
     radius,
-    flavor: buildFlavor(behavior, condition, hash2 >>> 3),
+    flavor: buildFlavor(behavior, condition, themesA, themesB, hash2 >>> 3),
   }
 }

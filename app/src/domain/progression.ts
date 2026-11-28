@@ -9,6 +9,8 @@ import type {
   ElementBehavior,
   ElementDef,
   ElementShape,
+  JudgeApiResponse,
+  MutatorId,
   PhysicsEvent,
   ProgressionSnapshot,
   ProgressionUpdate,
@@ -23,16 +25,30 @@ export interface ProgressionEngine {
   getState(): ProgressionSnapshot
   recordDiscovery(result: SynthesisResult, a: ElementDef, b: ElementDef): ProgressionUpdate
   recordPhysicsEvent(event: PhysicsEvent, nowMs?: number): ProgressionUpdate
+  recordOrderSubmission(orderId: string, judgeResult: JudgeApiResponse): ProgressionUpdate
+  skipCurrentOrder(): ProgressionSnapshot
+  setActiveMutator(mutatorId: MutatorId | null): ProgressionSnapshot
+  unlockElement(element: ElementDef): ProgressionUpdate
+  registerScannedElement(element: ElementDef): ProgressionUpdate
   triggerCollapse(activeElements: ElementDef[]): CollapseResult
   markSandboxMode(): ProgressionSnapshot
   resetFlaskOnly(): void
   serialize(): string
 }
 
-const SNAPSHOT_VERSION = 1
+const SNAPSHOT_VERSION = 3
 const QUEST_EVENT_COOLDOWN_MS = 5000
 
 const QUEST_IDS: ReadonlyArray<QuestDef['id']> = ['q1', 'q2', 'q3', 'q4']
+
+const VALID_MUTATOR_IDS: ReadonlySet<MutatorId> = new Set([
+  'antigravity',
+  'explosive_bounce',
+  'hyper_magnet',
+  'chain_chaos',
+  'turbo_vortex',
+  'heavy_anvil',
+])
 
 const VALID_SHAPES: ReadonlySet<ElementShape> = new Set([
   'orb',
@@ -192,6 +208,11 @@ function cloneSnapshot(state: ProgressionSnapshot): ProgressionSnapshot {
       return copy
     }),
     unlockedArtifacts: state.unlockedArtifacts.slice(),
+    activeMutatorId: state.activeMutatorId,
+    completedOrderIds: state.completedOrderIds.slice(),
+    currentOrderIndex: state.currentOrderIndex,
+    bestJudgeScore: state.bestJudgeScore,
+    collapseCycle: state.collapseCycle,
   }
 }
 
@@ -281,6 +302,11 @@ function createInitialSnapshot(seed: SeedGraphData): ProgressionSnapshot {
     formulas: [],
     quests,
     unlockedArtifacts: [],
+    activeMutatorId: null,
+    completedOrderIds: [],
+    currentOrderIndex: 0,
+    bestJudgeScore: 0,
+    collapseCycle: 1,
   }
 }
 
@@ -414,6 +440,46 @@ function hydrateSnapshot(seed: SeedGraphData, savedJson?: string | null): Progre
         base.unlockedArtifacts.push(artifactId)
       }
     }
+  }
+
+  // Hydrate V3 order, mutator, and collapse cycle fields.
+  if (
+    typeof parsed.activeMutatorId === 'string' &&
+    VALID_MUTATOR_IDS.has(parsed.activeMutatorId as MutatorId)
+  ) {
+    base.activeMutatorId = parsed.activeMutatorId as MutatorId
+  }
+
+  if (Array.isArray(parsed.completedOrderIds)) {
+    const seenOrders = new Set<string>()
+    for (let i = 0; i < parsed.completedOrderIds.length; i += 1) {
+      const orderId = parsed.completedOrderIds[i]
+      if (typeof orderId === 'string' && orderId.length > 0 && !seenOrders.has(orderId)) {
+        seenOrders.add(orderId)
+        base.completedOrderIds.push(orderId)
+      }
+    }
+  }
+
+  if (
+    typeof parsed.currentOrderIndex === 'number' &&
+    Number.isFinite(parsed.currentOrderIndex) &&
+    parsed.currentOrderIndex >= 0
+  ) {
+    base.currentOrderIndex = Math.floor(parsed.currentOrderIndex)
+  }
+
+  if (typeof parsed.bestJudgeScore === 'number' && Number.isFinite(parsed.bestJudgeScore)) {
+    const rounded = Math.round(parsed.bestJudgeScore)
+    base.bestJudgeScore = rounded < 0 ? 0 : rounded > 100 ? 100 : rounded
+  }
+
+  if (
+    typeof parsed.collapseCycle === 'number' &&
+    Number.isFinite(parsed.collapseCycle) &&
+    parsed.collapseCycle >= 1
+  ) {
+    base.collapseCycle = Math.floor(parsed.collapseCycle)
   }
 
   return base
@@ -673,6 +739,7 @@ export function createProgressionEngine(config: {
       state.unlockedArtifacts.push(artifact.id)
     }
     state.collapsedOnce = true
+    state.collapseCycle += 1
     state.resonance = 0
 
     const totalDiscovered = state.discoveredOrder.length
@@ -699,6 +766,118 @@ export function createProgressionEngine(config: {
     }
   }
 
+  function recordOrderSubmission(
+    orderId: string,
+    judgeResult: JudgeApiResponse,
+  ): ProgressionUpdate {
+    if (typeof orderId === 'string' && orderId.length > 0) {
+      if (state.completedOrderIds.indexOf(orderId) === -1) {
+        state.completedOrderIds.push(orderId)
+      }
+    }
+    state.currentOrderIndex += 1
+
+    if (typeof judgeResult.score === 'number' && Number.isFinite(judgeResult.score)) {
+      const roundedScore = Math.round(judgeResult.score)
+      const clampedScore = roundedScore < 0 ? 0 : roundedScore > 100 ? 100 : roundedScore
+      if (clampedScore > state.bestJudgeScore) {
+        state.bestJudgeScore = clampedScore
+      }
+    }
+
+    const rawBonus =
+      typeof judgeResult.resonance_bonus === 'number' &&
+      Number.isFinite(judgeResult.resonance_bonus) &&
+      judgeResult.resonance_bonus > 0
+        ? Math.round(judgeResult.resonance_bonus)
+        : 0
+
+    const prevResonance = state.resonance
+    state.resonance = clampResonance(prevResonance + rawBonus)
+    const resonanceDelta = state.resonance - prevResonance
+
+    return {
+      snapshot: cloneSnapshot(state),
+      isNewElement: false,
+      resonanceDelta,
+      completedQuest: null,
+      readyForCollapse: computeReadyForCollapse(state),
+    }
+  }
+
+  function skipCurrentOrder(): ProgressionSnapshot {
+    state.currentOrderIndex += 1
+    return cloneSnapshot(state)
+  }
+
+  function setActiveMutator(mutatorId: MutatorId | null): ProgressionSnapshot {
+    if (mutatorId === null) {
+      state.activeMutatorId = null
+    } else if (VALID_MUTATOR_IDS.has(mutatorId)) {
+      state.activeMutatorId = mutatorId
+    }
+    return cloneSnapshot(state)
+  }
+
+  function unlockElement(element: ElementDef): ProgressionUpdate {
+    if (!isValidElementDef(element)) {
+      return {
+        snapshot: cloneSnapshot(state),
+        isNewElement: false,
+        resonanceDelta: 0,
+        completedQuest: null,
+        readyForCollapse: computeReadyForCollapse(state),
+      }
+    }
+
+    const isNewElement = !hasOwn(state.discoveredElements, element.id)
+    if (isNewElement) {
+      state.discoveredElements[element.id] = cloneElement(element)
+      state.discoveredOrder.push(element.id)
+    }
+
+    return {
+      snapshot: cloneSnapshot(state),
+      isNewElement,
+      resonanceDelta: 0,
+      completedQuest: null,
+      readyForCollapse: computeReadyForCollapse(state),
+    }
+  }
+
+  function registerScannedElement(element: ElementDef): ProgressionUpdate {
+    if (!isValidElementDef(element)) {
+      return {
+        snapshot: cloneSnapshot(state),
+        isNewElement: false,
+        resonanceDelta: 0,
+        completedQuest: null,
+        readyForCollapse: computeReadyForCollapse(state),
+      }
+    }
+
+    const isNewElement = !hasOwn(state.discoveredElements, element.id)
+    if (isNewElement) {
+      state.discoveredElements[element.id] = cloneElement(element)
+      state.discoveredOrder.push(element.id)
+    }
+
+    const rawDelta = isNewElement
+      ? RESONANCE_RULES.DISCOVERY_NEW_DELTA
+      : RESONANCE_RULES.DISCOVERY_REPEAT_DELTA
+    const prevResonance = state.resonance
+    state.resonance = clampResonance(prevResonance + rawDelta)
+    const resonanceDelta = state.resonance - prevResonance
+
+    return {
+      snapshot: cloneSnapshot(state),
+      isNewElement,
+      resonanceDelta,
+      completedQuest: null,
+      readyForCollapse: computeReadyForCollapse(state),
+    }
+  }
+
   function markSandboxMode(): ProgressionSnapshot {
     state.sandboxMode = true
     return cloneSnapshot(state)
@@ -716,6 +895,11 @@ export function createProgressionEngine(config: {
     getState,
     recordDiscovery,
     recordPhysicsEvent,
+    recordOrderSubmission,
+    skipCurrentOrder,
+    setActiveMutator,
+    unlockElement,
+    registerScannedElement,
     triggerCollapse,
     markSandboxMode,
     resetFlaskOnly,

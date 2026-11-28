@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "entry": "main.ts",
   "orientation": "portrait",
-  "plugins": {},
+  "plugins": {
+    "camera": "*"
+  },
   "android": {
     "applicationId": "com.pocketcollider.app",
     "versionCode": 1,

@@ -1,18 +1,54 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { createReactionEngine, getStarterElements, getSuperArtifacts } from '../../app/src/domain/graph.ts'
-import type { ReactApiRequest, ReactionTransport } from '../../app/src/domain/types.ts'
+import type { Condition, ElementDef, ReactApiRequest, ReactionTransport, SeedGraphData } from '../../app/src/domain/types.ts'
 import { loadSeedGraph, makeElement, validateElementAgainstSchema } from './_helpers.ts'
+
+function findElementByNameOrId(
+  elements: Record<string, ElementDef>,
+  raw: string,
+): ElementDef | undefined {
+  if (elements[raw]) return elements[raw]
+  const norm = raw.trim().toLowerCase().replace(/ё/g, 'е')
+  return Object.values(elements).find(
+    (el) => el.name.trim().toLowerCase().replace(/ё/g, 'е') === norm,
+  )
+}
+
+function findParsedSeedRecipes(seed: ReturnType<typeof loadSeedGraph>): Array<{
+  a: ElementDef
+  b: ElementDef
+  condition: Condition
+  result: ElementDef
+}> {
+  const out: Array<{ a: ElementDef; b: ElementDef; condition: Condition; result: ElementDef }> = []
+  for (const [key, resultId] of Object.entries(seed.recipes)) {
+    const colonIdx = key.lastIndexOf(':')
+    if (colonIdx === -1) continue
+    const pairPart = key.slice(0, colonIdx)
+    const condition = key.slice(colonIdx + 1) as Condition
+    const plusIdx = pairPart.indexOf('+')
+    if (plusIdx === -1) continue
+    const a = findElementByNameOrId(seed.elements, pairPart.slice(0, plusIdx))
+    const b = findElementByNameOrId(seed.elements, pairPart.slice(plusIdx + 1))
+    const result = seed.elements[resultId]
+    if (a && b && result) {
+      out.push({ a, b, condition, result })
+    }
+  }
+  return out
+}
 
 describe('seed helpers & ReactionEngine', () => {
   const seed = loadSeedGraph()
+  const parsedRecipes = findParsedSeedRecipes(seed)
 
   it('returns the 4 starter elements and super artifacts from seed', () => {
     const starters = getStarterElements(seed)
     assert.equal(starters.length, 4)
     assert.deepEqual(
       starters.map((s) => s.id),
-      ['hydrogen', 'carbon', 'fire', 'water'],
+      seed.starters,
     )
 
     const artifacts = getSuperArtifacts(seed)
@@ -21,9 +57,14 @@ describe('seed helpers & ReactionEngine', () => {
 
   it('exposes canonicalKey consistent with seed synonyms', () => {
     const engine = createReactionEngine({ seed, transport: null })
+    const synonymEntries = Object.entries(seed.synonyms ?? {})
+    assert.ok(synonymEntries.length >= 1, 'Expected at least 1 synonym in seed_graph.json')
+
+    const [aliasA, canonicalA] = synonymEntries[0]
+    const [, canonicalB] = synonymEntries[Math.min(1, synonymEntries.length - 1)]
     assert.equal(
-      engine.canonicalKey('Водяной пар', 'Магма', 'gentle'),
-      engine.canonicalKey('Лава', 'Пар', 'gentle'),
+      engine.canonicalKey(aliasA, canonicalB, 'gentle'),
+      engine.canonicalKey(canonicalA, canonicalB, 'gentle'),
     )
   })
 
@@ -37,50 +78,95 @@ describe('seed helpers & ReactionEngine', () => {
     }
     const engine = createReactionEngine({ seed, transport })
 
-    const carbon = seed.elements.carbon
-    const diamond = await engine.resolve(carbon, carbon, 'impact')
-    assert.equal(diamond.element.id, 'diamond')
-    assert.equal(diamond.source, 'seed')
-    assert.equal(diamond.cached, true)
-    assert.equal(diamond.is_first_discovery, false)
+    const selfRecipe = parsedRecipes.find((r) => r.a.id === r.b.id)
+    assert.ok(selfRecipe, 'Expected at least one self-recipe in seed')
+    const selfRes = await engine.resolve(selfRecipe.a, selfRecipe.b, selfRecipe.condition)
+    assert.equal(selfRes.element.id, selfRecipe.result.id)
+    assert.equal(selfRes.source, 'seed')
+    assert.equal(selfRes.cached, true)
+    assert.equal(selfRes.is_first_discovery, false)
 
-    const fire = seed.elements.fire
-    const water = seed.elements.water
-    const steamA = await engine.resolve(fire, water, 'gentle')
-    const steamB = await engine.resolve(water, fire, 'gentle')
-    assert.equal(steamA.element.id, 'steam')
-    assert.equal(steamB.element.id, 'steam')
-    assert.equal(steamA.source, 'seed')
+    const crossRecipe = parsedRecipes.find((r) => r.a.id !== r.b.id)
+    assert.ok(crossRecipe, 'Expected at least one cross-recipe in seed')
+    const resAB = await engine.resolve(crossRecipe.a, crossRecipe.b, crossRecipe.condition)
+    const resBA = await engine.resolve(crossRecipe.b, crossRecipe.a, crossRecipe.condition)
+    assert.equal(resAB.element.id, crossRecipe.result.id)
+    assert.equal(resBA.element.id, crossRecipe.result.id)
+    assert.equal(resAB.source, 'seed')
     assert.equal(transportCalls, 0)
   })
 
-  it('resolves Tier 1b wildcards symmetrically without hitting transport', async () => {
-    let transportCalls = 0
-    const transport: ReactionTransport = {
-      async react() {
-        transportCalls++
-        return null
+  it('runs Tier 2 live transport BEFORE offline Tier 1b wildcards, and falls back to wildcards when transport fails/null', async () => {
+    const wildcardResult = makeElement({
+      id: 'wc_target',
+      name: 'ВайлдИтог',
+      code: 'Wc',
+      behavior: 'gravity_well',
+    })
+    const llmResult = makeElement({
+      id: 'llm_target',
+      name: 'УмныйИтог',
+      code: 'Lm',
+      behavior: 'orbit',
+    })
+    const localSeed: SeedGraphData = {
+      ...seed,
+      elements: {
+        ...seed.elements,
+        wc_target: wildcardResult,
       },
+      wildcards: [
+        {
+          id: 'wc_test_rule',
+          match_a: { behavior: 'time_slow' },
+          match_b: { behavior: 'unstable' },
+          condition: 'gentle',
+          result_id: 'wc_target',
+        },
+      ],
     }
-    const engine = createReactionEngine({ seed, transport })
 
-    // Use a custom neutral element that won't match any exact recipe with black_hole
-    const unknownOrb = makeElement({ id: 'unknown_orb', name: 'Неон', shape: 'orb', behavior: 'neutral' })
-    const blackHole = seed.elements.black_hole
-    const r1 = await engine.resolve(blackHole, unknownOrb, 'impact')
-    const r2 = await engine.resolve(unknownOrb, blackHole, 'impact')
-    assert.equal(r1.element.id, 'supernova')
-    assert.equal(r2.element.id, 'supernova')
-    assert.equal(r1.source, 'wildcard')
-    assert.equal(transportCalls, 0)
+    const elemSlow = makeElement({ id: 'custom_slow', name: 'Медленный', code: 'Ms', behavior: 'time_slow' })
+    const elemUnstable = makeElement({ id: 'custom_boom', name: 'Шаткий', code: 'Sh', behavior: 'unstable' })
 
-    // Behavior-based wildcard: time_slow + unstable (gentle) -> stasis_core
-    const timeSlowDummy = makeElement({ id: 'dummy_slow', name: 'ТестЗамедл', behavior: 'time_slow' })
-    const unstableDummy = makeElement({ id: 'dummy_unstable', name: 'ТестРаспад', behavior: 'unstable' })
-    const r3 = await engine.resolve(unstableDummy, timeSlowDummy, 'gentle')
-    assert.equal(r3.element.id, 'stasis_core')
-    assert.equal(r3.source, 'wildcard')
-    assert.equal(transportCalls, 0)
+    let reactCalls = 0
+    const liveEngine = createReactionEngine({
+      seed: localSeed,
+      transport: {
+        async react() {
+          reactCalls++
+          return {
+            key: 'медленный+шаткий:gentle',
+            element: llmResult,
+            is_first_discovery: true,
+            cached: false,
+            source: 'llm',
+          }
+        },
+      },
+    })
+
+    // Live transport wins over wildcard rule!
+    const liveRes = await liveEngine.resolve(elemSlow, elemUnstable, 'gentle')
+    assert.equal(reactCalls, 1)
+    assert.equal(liveRes.source, 'llm')
+    assert.equal(liveRes.element.id, 'llm_target')
+
+    // When transport returns null or is absent, offline wildcard activates symmetrically!
+    const nullTransportEngine = createReactionEngine({
+      seed: localSeed,
+      transport: {
+        async react() {
+          return null
+        },
+      },
+    })
+    const wcRes1 = await nullTransportEngine.resolve(elemSlow, elemUnstable, 'gentle')
+    const wcRes2 = await nullTransportEngine.resolve(elemUnstable, elemSlow, 'gentle')
+    assert.equal(wcRes1.source, 'wildcard')
+    assert.equal(wcRes1.element.id, 'wc_target')
+    assert.equal(wcRes2.source, 'wildcard')
+    assert.equal(wcRes2.element.id, 'wc_target')
   })
 
   it('uses Tier 2 transport when no seed/wildcard matches', async () => {
@@ -177,10 +263,25 @@ describe('seed helpers & ReactionEngine', () => {
     }
   })
 
-  it('resolveOfflineOnly works synchronously and never calls transport', () => {
+  it('resolveOfflineOnly works synchronously (seed -> wildcards -> local_fallback) and never calls transport', () => {
     let called = false
+    const wcEl = makeElement({ id: 'wc_off', name: 'ОфлайнВайлд', code: 'Wo' })
+    const localSeed: SeedGraphData = {
+      ...seed,
+      elements: { ...seed.elements, wc_off: wcEl },
+      wildcards: [
+        {
+          id: 'wc_off_rule',
+          match_a: { behavior: 'time_slow' },
+          match_b: { behavior: 'unstable' },
+          condition: 'gentle',
+          result_id: 'wc_off',
+        },
+      ],
+    }
+
     const engine = createReactionEngine({
-      seed,
+      seed: localSeed,
       transport: {
         async react() {
           called = true
@@ -189,9 +290,17 @@ describe('seed helpers & ReactionEngine', () => {
       },
     })
 
-    const seedRes = engine.resolveOfflineOnly(seed.elements.carbon, seed.elements.carbon, 'gentle')
-    assert.equal(seedRes.element.id, 'graphite')
+    const sampleRecipe = parsedRecipes[0]
+    assert.ok(sampleRecipe, 'Expected at least 1 recipe in seed')
+    const seedRes = engine.resolveOfflineOnly(sampleRecipe.a, sampleRecipe.b, sampleRecipe.condition)
+    assert.equal(seedRes.element.id, sampleRecipe.result.id)
     assert.equal(seedRes.source, 'seed')
+
+    const slowDummy = makeElement({ id: 'd_slow', name: 'Стоп', behavior: 'time_slow' })
+    const unstableDummy = makeElement({ id: 'd_unst', name: 'Бум', behavior: 'unstable' })
+    const wcRes = engine.resolveOfflineOnly(slowDummy, unstableDummy, 'gentle')
+    assert.equal(wcRes.source, 'wildcard')
+    assert.equal(wcRes.element.id, 'wc_off')
 
     const customA = makeElement({ id: 'custom_eps', name: 'Эпсилон', code: 'Ep' })
     const customB = makeElement({ id: 'custom_zeta', name: 'Дзета', code: 'Zt' })
