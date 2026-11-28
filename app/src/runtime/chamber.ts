@@ -6,12 +6,12 @@ import type { ChamberBounds } from './types'
 const TOP_HUD_MARGIN_PX = 104
 const BOTTOM_DOCK_MARGIN_PX = 132
 const SIDE_MARGIN_PX = 16
-const WALL_THICKNESS_PX = 48
+const WALL_THICKNESS_PX = 120
 
 // Extra inner padding so Text2D name labels (below the orb) and glow sprites stay inside the blue frame.
-const INNER_BOTTOM_PAD_PX = 16
-const INNER_TOP_PAD_PX = 4
-const INNER_SIDE_PAD_PX = 4
+const INNER_BOTTOM_PAD_PX = 24
+const INNER_TOP_PAD_PX = 6
+const INNER_SIDE_PAD_PX = 6
 
 export function clampElementRadius(radius: number): number {
   return Math.max(16, Math.min(34, radius))
@@ -43,6 +43,8 @@ export function computeChamberBounds(screenWidth: number, screenHeight: number):
 }
 
 export function createChamberWalls(scene: Scene2D, bounds: ChamberBounds): Node2D[] {
+  const t = bounds.wallThickness
+  const halfT = t * 0.5
   const centerY = (bounds.top + bounds.bottom) * 0.5
   const centerX = (bounds.left + bounds.right) * 0.5
 
@@ -50,27 +52,37 @@ export function createChamberWalls(scene: Scene2D, bounds: ChamberBounds): Node2
   const innerTop = bounds.top - bounds.innerTopPad
   const innerLeft = bounds.left + bounds.innerSidePad
   const innerRight = bounds.right - bounds.innerSidePad
+  const innerW = innerRight - innerLeft
+  const innerH = innerTop - innerBottom
 
-  // Counter-clockwise closed chain with flip: true puts the solid normal pointing inward.
-  // Shape2D must always be attached strictly before Physics2D.
-  const perimeter = new Node2D()
-  perimeter.name = 'chamber_perimeter'
-  perimeter
-    .aspect(Shape2D, {
-      chain: [
-        [innerLeft, innerBottom],
-        [innerRight, innerBottom],
-        [innerRight, innerTop],
-        [innerLeft, innerTop],
-      ],
-      loop: true,
-      flip: true,
+  // Thick 120px solid Sprite walls using auto-measured Shape2D({}) per official LeCodes physics2d.md pattern.
+  const wallSpecs: Array<{ pos: [number, number]; size: [number, number]; name: string }> = [
+    { name: 'wall_bottom', pos: [centerX, innerBottom - halfT], size: [innerW + t * 2, t] },
+    { name: 'wall_top', pos: [centerX, innerTop + halfT], size: [innerW + t * 2, t] },
+    { name: 'wall_left', pos: [innerLeft - halfT, centerY], size: [t, innerH + t * 2] },
+    { name: 'wall_right', pos: [innerRight + halfT, centerY], size: [t, innerH + t * 2] },
+  ]
+
+  const walls: Node2D[] = []
+  for (const spec of wallSpecs) {
+    // Shape2D must always be attached strictly before Physics2D.
+    const wall = new Sprite({
+      size: spec.size,
+      position: spec.pos,
+      color: '#EF4444',
+      opacity: 0,
     })
-    .aspect(Physics2D, {
-      motion: 'static',
-      bounce: 0.72,
-      friction: 0.12,
-    })
+    wall.name = spec.name
+    wall.z = 0
+    wall
+      .aspect(Shape2D, { box: [spec.size[0] * 0.5, spec.size[1] * 0.5] })
+      .aspect(Physics2D, {
+        motion: 'static',
+        bounce: 0.72,
+        friction: 0.12,
+      })
+    walls.push(wall)
+  }
 
   const frame = Path2D.roundRect([bounds.width, bounds.height], 24, {
     position: [centerX, centerY],
@@ -78,8 +90,27 @@ export function createChamberWalls(scene: Scene2D, bounds: ChamberBounds): Node2
   })
   frame.z = 1
 
-  scene.add(perimeter, frame)
-  return [perimeter]
+  scene.add(...walls, frame)
+  return walls
+}
+
+const EMERGENCY_SLOP_PX = 8
+const EMERGENCY_RESCUE_INSET_PX = 2
+
+export function clampBodyVelocity(node: Node2D, maxSpeed = PHYSICS_CONSTANTS.V_MAX): void {
+  const phys = node.get(Physics2D)
+  if (!phys) return
+
+  const vel = phys.velocity
+  const speedSq = vel.x * vel.x + vel.y * vel.y
+  if (!Number.isFinite(speedSq)) {
+    phys.velocity = [0, 0]
+    return
+  }
+  if (speedSq > maxSpeed * maxSpeed) {
+    const scale = maxSpeed / Math.sqrt(speedSq)
+    phys.velocity = [vel.x * scale, vel.y * scale]
+  }
 }
 
 export function clampPointToChamber(
@@ -98,63 +129,73 @@ export function clampPointToChamber(
   ]
 }
 
-export function clampBodyToChamber(node: Node2D, radius: number, bounds: ChamberBounds): void {
+export function clampBodyToChamber(node: Node2D, radius: number, bounds: ChamberBounds): boolean {
   const phys = node.get(Physics2D)
-  if (!phys) return
+  if (!phys) return false
 
   const pos = node.position
   const vel = phys.velocity
 
-  const minX = bounds.left + bounds.innerSidePad + radius + 1
-  const maxX = bounds.right - bounds.innerSidePad - radius - 1
-  const minY = bounds.bottom + bounds.innerBottomPad + radius + 1
-  const maxY = bounds.top - bounds.innerTopPad - radius - 1
+  const wallMinX = bounds.left + bounds.innerSidePad + radius
+  const wallMaxX = bounds.right - bounds.innerSidePad - radius
+  const wallMinY = bounds.bottom + bounds.innerBottomPad + radius
+  const wallMaxY = bounds.top - bounds.innerTopPad - radius
 
   let clampedX = pos.x
   let clampedY = pos.y
-  let vx = vel.x
-  let vy = vel.y
-  let changed = false
+  let vx = Number.isFinite(vel.x) ? vel.x : 0
+  let vy = Number.isFinite(vel.y) ? vel.y : 0
+  let rescued = false
 
-  if (clampedX < minX) {
-    const pen = minX - clampedX
-    clampedX = minX
-    vx = Math.max(Math.abs(vx) * 0.72, 140 + pen * 24)
-    changed = true
-  } else if (clampedX > maxX) {
-    const pen = clampedX - maxX
-    clampedX = maxX
-    vx = -Math.max(Math.abs(vx) * 0.72, 140 + pen * 24)
-    changed = true
+  if (pos.x < wallMinX - EMERGENCY_SLOP_PX) {
+    clampedX = wallMinX + EMERGENCY_RESCUE_INSET_PX
+    vx = Math.abs(vx) * 0.5
+    rescued = true
+  } else if (pos.x > wallMaxX + EMERGENCY_SLOP_PX) {
+    clampedX = wallMaxX - EMERGENCY_RESCUE_INSET_PX
+    vx = -Math.abs(vx) * 0.5
+    rescued = true
   }
 
-  if (clampedY < minY) {
-    const pen = minY - clampedY
-    clampedY = minY
-    vy = Math.max(Math.abs(vy) * 0.72, 140 + pen * 24)
-    changed = true
-  } else if (clampedY > maxY) {
-    const pen = clampedY - maxY
-    clampedY = maxY
-    vy = -Math.max(Math.abs(vy) * 0.72, 140 + pen * 24)
-    changed = true
+  if (pos.y < wallMinY - EMERGENCY_SLOP_PX) {
+    clampedY = wallMinY + EMERGENCY_RESCUE_INSET_PX
+    vy = Math.abs(vy) * 0.5
+    rescued = true
+  } else if (pos.y > wallMaxY + EMERGENCY_SLOP_PX) {
+    clampedY = wallMaxY - EMERGENCY_RESCUE_INSET_PX
+    vy = -Math.abs(vy) * 0.5
+    rescued = true
   }
 
   // Clamp velocity to V_MAX to protect sub-stepping solver on extreme impacts.
-  const speedSq = vx * vx + vy * vy
   const maxSpeed = PHYSICS_CONSTANTS.V_MAX
-  if (speedSq > maxSpeed * maxSpeed) {
+  const speedSq = vx * vx + vy * vy
+  let speedClamped = false
+  if (!Number.isFinite(speedSq)) {
+    vx = 0
+    vy = 0
+    speedClamped = true
+  } else if (speedSq > maxSpeed * maxSpeed) {
     const scale = maxSpeed / Math.sqrt(speedSq)
     vx *= scale
     vy *= scale
-    phys.velocity = [vx, vy]
+    speedClamped = true
   }
 
-  if (changed) {
+  if (rescued) {
     node.position = [clampedX, clampedY]
     phys.velocity = [vx, vy]
     phys.awake = true
+    console.log(
+      `[RESCUE] ${node.name ?? 'body'} from=(${pos.x.toFixed(1)},${pos.y.toFixed(1)}) to=(${clampedX.toFixed(1)},${clampedY.toFixed(1)}) vel=(${vx.toFixed(1)},${vy.toFixed(1)})`,
+    )
+    return true
   }
+
+  if (speedClamped) {
+    phys.velocity = [vx, vy]
+  }
+  return false
 }
 
 export class CameraShakeController {
@@ -203,6 +244,10 @@ export class CameraShakeController {
 export class HitStopController {
   private endAtMs = 0
   private active = false
+
+  isActive(): boolean {
+    return this.active
+  }
 
   trigger(durationMs = PHYSICS_CONSTANTS.HIT_STOP_MS): void {
     const now = Date.now()

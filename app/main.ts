@@ -59,12 +59,18 @@ async function main(): Promise<void> {
 
   const bgSprite = new Sprite({
     texture: atlas.bgChamber,
-    size: [device.width || 390, device.height || 844],
+    size: [device.width || 420, device.height || 920],
     position: [0, 0],
     renderPriority: 0,
   })
   bgSprite.z = -10
   scene.add(bgSprite)
+
+  device.addEventListener('resize', (w, h) => {
+    if (w > 0 && h > 0) {
+      bgSprite.size = [w, h]
+    }
+  })
 
   createChamberWalls(scene, bounds)
 

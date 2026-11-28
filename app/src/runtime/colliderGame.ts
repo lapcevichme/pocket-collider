@@ -24,6 +24,7 @@ import { triggerChainSpark, updateElementBehaviors, type BehaviorCallbacks } fro
 import {
   CameraShakeController,
   clampBodyToChamber,
+  clampBodyVelocity,
   clampElementRadius,
   clampPointToChamber,
   HitStopController,
@@ -94,6 +95,18 @@ function makePairKey(idA: number, idB: number): string {
   return idA < idB ? `${idA}:${idB}` : `${idB}:${idA}`
 }
 
+function clampVelocityVec(
+  vx: number,
+  vy: number,
+  maxSpeed = PHYSICS_CONSTANTS.V_MAX,
+): [number, number] {
+  const sq = vx * vx + vy * vy
+  if (!Number.isFinite(sq)) return [0, 0]
+  if (sq <= maxSpeed * maxSpeed) return [vx, vy]
+  const scale = maxSpeed / Math.sqrt(sq)
+  return [vx * scale, vy * scale]
+}
+
 export interface ColliderGameOptions {
   seed: SeedGraphData
   atlas: SpriteAtlas
@@ -124,6 +137,11 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   private nodeToBody = new Map<Node2D, ColliderBody>()
   private gentlePairs = new Map<string, GentlePairState>()
   private plasmas: PlasmaSynthesis[] = []
+  private pendingImpactPlasmas: Array<{
+    bodyA: ColliderBody
+    bodyB: ColliderBody
+    chainSparkSourceId: string | null
+  }> = []
   private effects: TransientEffect[] = []
   private vortex: VortexState = {
     activeRemainingMs: 0,
@@ -145,6 +163,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   private fpsFrames = 0
   private fpsAccumSec = 0
   private currentFps = 60
+  private startersSpawned = false
 
   // Reactive HUD signals
   private readonly hudQuest = signal('Квест: —')
@@ -152,18 +171,43 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   private readonly hudResonancePct = signal(0)
   private readonly hudCollapseReady = signal(false)
   private readonly hudSoundLabel = signal('Звук')
+  private readonly hudDebugHitboxes = signal(false)
   private readonly hudBanner = signal('')
   private readonly hudVortexLabel = signal('Вихрь')
   private readonly hudFps = signal('60 FPS')
   private readonly dockElements = signal<ElementDef[]>([])
 
   private bannerRemainingMs = 0
+  private dbgWallsPath: Path2D | null = null
+  private dbgTouchWorldMarker: Path2D | null = null
+  private dbgTouchS2wMarker: Path2D | null = null
+  private dbgBodyOverlays = new Map<number, { phys: Path2D; grab: Path2D }>()
 
   onAttach(): void {
     this.shake = new CameraShakeController(0)
     this.hitStop = new HitStopController()
     this.collapse = new CollapseDirector(this.scene, this.bounds, this.atlas)
     this.hudSoundLabel.value = this.audio.isSoundEnabled() ? 'Звук' : 'Тихо'
+
+    const innerBottom = this.bounds.bottom + this.bounds.innerBottomPad
+    const innerTop = this.bounds.top - this.bounds.innerTopPad
+    const innerLeft = this.bounds.left + this.bounds.innerSidePad
+    const innerRight = this.bounds.right - this.bounds.innerSidePad
+    this.dbgWallsPath = Path2D.polygon(
+      [
+        [innerLeft, innerBottom],
+        [innerRight, innerBottom],
+        [innerRight, innerTop],
+        [innerLeft, innerTop],
+      ],
+      {
+        stroke: { width: 1.5, units: 'px', color: '#EF4444CC' },
+      },
+    )
+    this.dbgWallsPath.name = 'dbg_walls'
+    this.dbgWallsPath.z = 9
+    this.dbgWallsPath.visible = false
+    this.scene.add(this.dbgWallsPath)
 
     let savedJson: string | null = null
     try {
@@ -186,18 +230,32 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       bounds: this.bounds,
       getBodies: () => this.bodies,
       onVibrate: (style) => this.vibrate(style),
+      onDebugTouch: (info) => this.handleDebugTouch(info),
     })
     this.input.attach()
 
-    this.spawnStarters()
     this.refreshHudFromProgression()
     this.attachHud()
+
+    // Spawn starter elements strictly after scene.open() so Box2D initializes them identically to dock spawns.
+    this.scene.onOpen(() => {
+      if (!this.startersSpawned) {
+        this.startersSpawned = true
+        this.spawnStarters()
+      }
+    })
   }
 
   onDetach(): void {
     this.hitStop.reset()
     this.collapse?.cleanup()
     this.input?.cancelAll()
+    this.pendingImpactPlasmas = []
+    if (this.dbgWallsPath) {
+      this.scene.remove(this.dbgWallsPath)
+      this.dbgWallsPath.destroy()
+      this.dbgWallsPath = null
+    }
   }
 
   private vibrate(style: 'tick' | 'light' | 'medium' | 'heavy' | 'success'): void {
@@ -348,12 +406,37 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
 
     const auraPath = this.createBehaviorAuraPath(el, radius)
 
+    // Debug hitbox overlays: green = Shape2D.circle, yellow = 1.45x grab radius.
+    const dbgPhys = Path2D.circle(radius, {
+      stroke: { width: 2, units: 'px', color: '#22C55EFF' },
+    })
+    dbgPhys.z = 10
+    dbgPhys.visible = this.hudDebugHitboxes.value
+
+    const dbgGrab = Path2D.circle(radius * PHYSICS_CONSTANTS.GRAB_HITBOX_SCALE, {
+      stroke: { width: 1.5, units: 'px', color: '#FACC15AA' },
+    })
+    dbgGrab.z = 10
+    dbgGrab.visible = this.hudDebugHitboxes.value
+    this.dbgBodyOverlays.set(instanceId, { phys: dbgPhys, grab: dbgGrab })
+
     // Never pass options to new Node2D() on Android SDK 2.14.9.
-    // Shape2D must be attached strictly before Physics2D.
-    // fixedRotation: true keeps Text2D labels permanently upright.
+    // Attach ALL 7 children with keepWorld=false BEFORE setting root.position so local offsets stay at [0,0] / [0,-(r+12)].
     const root = new Node2D()
     root.name = `el_${el.id}_${instanceId}`
+
+    auraPath.setParent(root, false)
+    glowSprite.setParent(root, false)
+    shapeSprite.setParent(root, false)
+    codeLabel.setParent(root, false)
+    nameLabel.setParent(root, false)
+    dbgPhys.setParent(root, false)
+    dbgGrab.setParent(root, false)
+
     root.position = [x, y]
+
+    // Shape2D must be attached strictly before Physics2D.
+    // fixedRotation: true keeps Text2D labels permanently upright.
     root
       .aspect(Shape2D, { circle: radius })
       .aspect(Physics2D, {
@@ -368,12 +451,23 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         angularDamping: 0.2,
       })
 
-    root.add(auraPath, glowSprite, shapeSprite, codeLabel, nameLabel)
     this.scene.add(root)
 
     const phys = root.get(Physics2D)
     if (phys) {
       phys.velocity = [vx, vy]
+    }
+
+    if (this.hudDebugHitboxes.value || instanceId <= 6) {
+      const rPos = root.position
+      const sPos = shapeSprite.position
+      const sWorld = shapeSprite.worldPosition
+      const nWorld = nameLabel.worldPosition
+      const shapeR = root.get(Shape2D)?.circle ?? 0
+      const overlapName = Physics2D.overlapPoint([x, y])?.name ?? 'null'
+      console.log(
+        `[DBG_SYNC] ${root.name} root=(${rPos.x.toFixed(1)},${rPos.y.toFixed(1)}) spriteLocal=(${sPos.x.toFixed(1)},${sPos.y.toFixed(1)}) spriteWorld=(${sWorld.x.toFixed(1)},${sWorld.y.toFixed(1)}) nameWorld=(${nWorld.x.toFixed(1)},${nWorld.y.toFixed(1)}) shapeR=${shapeR} overlap=${overlapName}`,
+      )
     }
 
     const fuseSec =
@@ -465,6 +559,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   }
 
   private destroyBody(body: ColliderBody): void {
+    this.dbgBodyOverlays.delete(body.instanceId)
     this.input.releaseBodyById(body.instanceId)
     this.nodeToBody.delete(body.root)
     const idx = this.bodies.indexOf(body)
@@ -498,9 +593,19 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     contact?: { point?: { x: number; y: number }; speed?: number },
   ): void {
     const bodyB = this.nodeToBody.get(otherNode)
+    if (this.hudDebugHitboxes.value && (!bodyB || bodyA.instanceId < bodyB.instanceId)) {
+      const pA = bodyA.root.position
+      const pO = otherNode.position
+      const cPt = contact?.point
+      const cSpd = contact?.speed ?? 0
+      console.log(
+        `[ENTER] ${bodyA.element.code}(id=${bodyA.instanceId}) pos=(${Math.round(pA.x)},${Math.round(pA.y)}) hit ${otherNode.name ?? 'unknown'} otherPos=(${Math.round(pO.x)},${Math.round(pO.y)}) cPt=(${cPt ? `${Math.round(cPt.x)},${Math.round(cPt.y)}` : 'none'}) spd=${Math.round(cSpd)}`,
+      )
+    }
+
     if (!bodyB) return
     // Deduplicate symmetric pair collision callbacks.
-    if (bodyA.instanceId > bodyB.instanceId) return
+    if (bodyA.instanceId >= bodyB.instanceId) return
     if (bodyA.inPlasma || bodyB.inPlasma) return
 
     const nowMs = Date.now()
@@ -525,26 +630,27 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     const midX = (bodyA.root.position.x + bodyB.root.position.x) * 0.5
     const midY = (bodyA.root.position.y + bodyB.root.position.y) * 0.5
 
-    // High-energy impact synthesis (>= 600 px/s).
+    // High-energy impact synthesis (>= 600 px/s): enqueue for updateBefore() instead of disabling Physics2D inside Box2D enter callback.
     if (
       relSpeed >= PHYSICS_CONSTANTS.V_IMPACT &&
       !this.isImmune(bodyA, nowMs) &&
       !this.isImmune(bodyB, nowMs) &&
       this.plasmas.length < PHYSICS_CONSTANTS.MAX_PARALLEL_PLASMAS
     ) {
-      let chainSparkSourceId: string | null = null
-      if (nowMs <= bodyA.sparkBoostedUntilMs && bodyA.sparkSourceElementId) {
-        chainSparkSourceId = bodyA.sparkSourceElementId
-      } else if (nowMs <= bodyB.sparkBoostedUntilMs && bodyB.sparkSourceElementId) {
-        chainSparkSourceId = bodyB.sparkSourceElementId
+      const alreadyQueued = this.pendingImpactPlasmas.some(
+        (item) =>
+          (item.bodyA.instanceId === bodyA.instanceId && item.bodyB.instanceId === bodyB.instanceId) ||
+          (item.bodyA.instanceId === bodyB.instanceId && item.bodyB.instanceId === bodyA.instanceId),
+      )
+      if (!alreadyQueued) {
+        let chainSparkSourceId: string | null = null
+        if (nowMs <= bodyA.sparkBoostedUntilMs && bodyA.sparkSourceElementId) {
+          chainSparkSourceId = bodyA.sparkSourceElementId
+        } else if (nowMs <= bodyB.sparkBoostedUntilMs && bodyB.sparkSourceElementId) {
+          chainSparkSourceId = bodyB.sparkSourceElementId
+        }
+        this.pendingImpactPlasmas.push({ bodyA, bodyB, chainSparkSourceId })
       }
-
-      this.hitStop.trigger(PHYSICS_CONSTANTS.HIT_STOP_MS)
-      this.shake.trigger(11, 0.28)
-      this.vibrate('heavy')
-      this.audio.playSfx('boom')
-      this.spawnShockwave(midX, midY, '#38BDF8', 22, 2.4, 240)
-      this.startPlasma(bodyA, bodyB, 'impact', chainSparkSourceId)
       return
     }
 
@@ -659,6 +765,15 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       })
   }
 
+  private scaleBodyVisuals(body: ColliderBody, shrink: number): void {
+    body.shapeSprite.scale = [shrink, shrink]
+    body.glowSprite.scale = [shrink, shrink]
+    body.auraPath.scale = [shrink, shrink]
+    body.codeLabel.scale = [shrink, shrink]
+    body.nameLabel.scale = [shrink, shrink]
+    body.nameLabel.position = [0, -(body.radius + 12) * shrink]
+  }
+
   private updatePlasmas(dt: number): void {
     const dtMs = dt * 1000
     for (let i = this.plasmas.length - 1; i >= 0; i--) {
@@ -680,8 +795,8 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         p.y + Math.sin(bAngle) * orbitR,
       ]
       const shrink = Math.max(0.25, 1 - t * 0.7)
-      p.bodyA.root.scale = [shrink, shrink]
-      p.bodyB.root.scale = [shrink, shrink]
+      this.scaleBodyVisuals(p.bodyA, shrink)
+      this.scaleBodyVisuals(p.bodyB, shrink)
 
       const ringR = 24 + Math.sin(p.phase * 1.3) * 6
       p.ringPath.points = buildArcPoints(ringR, p.phase, p.phase + Math.PI * 1.45)
@@ -920,10 +1035,10 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         const vel = phys.velocity
         const pull = 560 * dt
         const swirl = 420 * dt
-        phys.velocity = [
+        phys.velocity = clampVelocityVec(
           vel.x + nx * pull + tx * swirl,
           vel.y + ny * pull + ty * swirl,
-        ]
+        )
         phys.awake = true
       }
 
@@ -1010,10 +1125,10 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       if (!phys) continue
       const angle = i * 1.37 + 0.35
       const vel = phys.velocity
-      phys.velocity = [
+      phys.velocity = clampVelocityVec(
         vel.x + Math.cos(angle) * 420,
         vel.y + Math.sin(angle) * 420,
-      ]
+      )
       phys.awake = true
     }
     this.emitPhysicsEvent({ type: 'overheat_shake' })
@@ -1022,6 +1137,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   private resetChamber(): void {
     this.hitStop.reset()
     this.input.cancelAll()
+    this.pendingImpactPlasmas = []
 
     // Destroy active plasmas
     for (const p of this.plasmas) {
@@ -1153,6 +1269,68 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     }
   }
 
+  private handleDebugTouch(info: {
+    worldX: number
+    worldY: number
+    s2wX: number
+    s2wY: number
+    hitName: string | null
+    nearestDist: number
+  }): void {
+    if (!this.hudDebugHitboxes.value) return
+
+    if (!this.dbgTouchWorldMarker) {
+      this.dbgTouchWorldMarker = Path2D.circle(8, {
+        stroke: { width: 2.5, units: 'px', color: '#EC4899FF' },
+      })
+      this.dbgTouchWorldMarker.z = 11
+      this.scene.add(this.dbgTouchWorldMarker)
+    }
+    this.dbgTouchWorldMarker.visible = true
+    this.dbgTouchWorldMarker.position = [info.worldX, info.worldY]
+
+    if (!this.dbgTouchS2wMarker) {
+      this.dbgTouchS2wMarker = Path2D.circle(13, {
+        stroke: { width: 2, units: 'px', color: '#06B6D4FF' },
+      })
+      this.dbgTouchS2wMarker.z = 11
+      this.scene.add(this.dbgTouchS2wMarker)
+    }
+    this.dbgTouchS2wMarker.visible = true
+    this.dbgTouchS2wMarker.position = [info.s2wX, info.s2wY]
+
+    const physHit = Physics2D.overlapPoint([info.worldX, info.worldY])
+    let maxDrift = 0
+    for (const body of this.bodies) {
+      if (body.inPlasma) continue
+      const rPos = body.root.position
+      const sWorld = body.shapeSprite.worldPosition
+      const drift = Math.hypot(sWorld.x - rPos.x, sWorld.y - rPos.y)
+      if (drift > maxDrift) {
+        maxDrift = drift
+      }
+    }
+
+    console.log(
+      `[DBG_TOUCH] w=(${info.worldX.toFixed(1)},${info.worldY.toFixed(1)}) s2w=(${info.s2wX.toFixed(1)},${info.s2wY.toFixed(1)}) hit=${info.hitName ?? 'NONE'} physHit=${physHit?.name ?? 'null'} d=${info.nearestDist} maxDrift=${maxDrift.toFixed(2)}`,
+    )
+
+    const msg = `T w(${Math.round(info.worldX)},${Math.round(info.worldY)}) hit=${info.hitName ?? 'NONE'} p=${physHit?.name ?? 'null'} d=${info.nearestDist}`
+    this.showBanner(msg, 3500)
+  }
+
+  private toggleDebugHitboxes(): void {
+    const next = !this.hudDebugHitboxes.value
+    this.hudDebugHitboxes.value = next
+    for (const pair of this.dbgBodyOverlays.values()) {
+      pair.phys.visible = next
+      pair.grab.visible = next
+    }
+    if (this.dbgWallsPath) this.dbgWallsPath.visible = next
+    if (this.dbgTouchWorldMarker) this.dbgTouchWorldMarker.visible = next
+    if (this.dbgTouchS2wMarker) this.dbgTouchS2wMarker.visible = next
+  }
+
   private attachHud(): void {
     this.codexModal = createCodexModal(this.seed)
     this.collapseModal = createCollapseModal({
@@ -1187,6 +1365,8 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       height: 6,
       backgroundColor: '#1E293B',
       borderRadius: 4,
+      alignItems: 'flex-start',
+      justifyContent: 'flex-start',
     })
 
     const codexBtn = UIButton(
@@ -1217,6 +1397,21 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         this.hudSoundLabel.value = enabled ? 'Звук' : 'Тихо'
       })
 
+    const dbgBtn = UIButton(
+      UIText(() => (this.hudDebugHitboxes.value ? 'DBG:ON' : 'DBG')).style({
+        fontSize: 11,
+        color: '#FFFFFF',
+        fontWeight: 'bold',
+      }),
+    )
+      .named('btn_dbg')
+      .style({
+        backgroundColor: () => (this.hudDebugHitboxes.value ? '#16A34A' : '#475569'),
+        padding: 6,
+        borderRadius: 8,
+      })
+      .onClick(() => this.toggleDebugHitboxes())
+
     const statusRow = UIRow(
       UIText(() => this.hudResonance.value)
         .named('hud_resonance')
@@ -1226,7 +1421,8 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         .style({ fontSize: 11, color: '#94A3B8' }),
       codexBtn,
       soundBtn,
-    ).style({ gap: 8, alignItems: 'center' })
+      dbgBtn,
+    ).style({ gap: 6, alignItems: 'center' })
 
     const topPanel = UIWidget(
       UIColumn(questText, resonanceTrack, statusRow).style({
@@ -1365,6 +1561,64 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     )
   }
 
+  private drainPendingImpactPlasmas(): void {
+    while (this.pendingImpactPlasmas.length > 0) {
+      const pending = this.pendingImpactPlasmas.shift()
+      if (!pending) continue
+      const { bodyA, bodyB, chainSparkSourceId } = pending
+      if (this.plasmas.length >= PHYSICS_CONSTANTS.MAX_PARALLEL_PLASMAS) continue
+      if (bodyA.inPlasma || bodyB.inPlasma) continue
+      if (!this.bodies.includes(bodyA) || !this.bodies.includes(bodyB)) continue
+
+      const midX = (bodyA.root.position.x + bodyB.root.position.x) * 0.5
+      const midY = (bodyA.root.position.y + bodyB.root.position.y) * 0.5
+      this.hitStop.trigger(PHYSICS_CONSTANTS.HIT_STOP_MS)
+      this.shake.trigger(11, 0.28)
+      this.vibrate('heavy')
+      this.audio.playSfx('boom')
+      this.spawnShockwave(midX, midY, '#38BDF8', 22, 2.4, 240)
+      this.startPlasma(bodyA, bodyB, 'impact', chainSparkSourceId)
+    }
+  }
+
+  updateBefore(dt: number): void {
+    if (!this.startersSpawned) {
+      this.startersSpawned = true
+      this.spawnStarters()
+    }
+
+    // Controlled Collapse handles its own velocities and visuals in update(dt) without double-stepping.
+    if (this.collapse.isActive()) {
+      return
+    }
+
+    // Hit-stop guard (40ms impact freeze via wall-clock Date.now())
+    if (this.hitStop.update()) {
+      return
+    }
+
+    const nowMs = Date.now()
+    const safeDt = Math.min(0.05, Math.max(0.001, dt))
+
+    // Drain impact collisions queued during the previous Box2D step before mutating Physics2D bodies.
+    this.drainPendingImpactPlasmas()
+
+    // Feed world gravity and velocity inputs strictly BEFORE Box2D steps.
+    Physics2D.gravity = this.motion.getGravityWorld()
+    if (this.motion.detectOverheatShake(safeDt)) {
+      this.triggerOverheatShake()
+    }
+
+    this.input.update(safeDt)
+    updateElementBehaviors(this.bodies, safeDt, nowMs, this.getBehaviorCallbacks())
+    this.updateVortex(safeDt, nowMs)
+
+    for (const body of this.bodies) {
+      if (body.inPlasma) continue
+      clampBodyVelocity(body.root)
+    }
+  }
+
   update(dt: number): void {
     // 0. Controlled Collapse climax overrides regular simulation
     if (this.collapse.isActive()) {
@@ -1384,8 +1638,8 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       return
     }
 
-    // 1. Hit-stop guard (40ms impact freeze via wall-clock Date.now())
-    if (this.hitStop.update()) {
+    // 1. Hit-stop guard: updateBefore() owns Time.scale transitions so update() never re-toggles it.
+    if (this.hitStop.isActive()) {
       this.shake.update(this.scene.camera, 0.016)
       return
     }
@@ -1393,24 +1647,11 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     const nowMs = Date.now()
     const safeDt = Math.min(0.05, Math.max(0.001, dt))
 
-    // 2. Gravity from device.motion + overheat shake detection
-    Physics2D.gravity = this.motion.getGravityWorld()
-    if (this.motion.detectOverheatShake(safeDt)) {
-      this.triggerOverheatShake()
-    }
-
-    // 3. Multitouch drag & finger singularity
-    this.input.update(safeDt)
-
-    // 4. Six active element behaviors + quest physics events
-    updateElementBehaviors(this.bodies, safeDt, nowMs, this.getBehaviorCallbacks())
-
-    // 5. Vortex burst & gentle synthesis charging & active plasmas
-    this.updateVortex(safeDt, nowMs)
+    // 2. Post-step gentle synthesis charging & active plasma animation
     this.updateGentlePairs(safeDt, nowMs)
     this.updatePlasmas(safeDt)
 
-    // 6. Clamp bodies inside chamber & spin only shapeSprite (labels stay upright)
+    // 3. Emergency tunnel rescue + visual rotation (labels stay upright)
     for (const body of this.bodies) {
       if (body.inPlasma) continue
       clampBodyToChamber(body.root, body.radius, this.bounds)
@@ -1427,7 +1668,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       }
     }
 
-    // 7. Transient VFX, Camera2D shake, banner timer & FPS HUD
+    // 4. Transient VFX, Camera2D shake, banner timer & FPS HUD
     this.updateEffects(safeDt)
     this.shake.update(this.scene.camera, safeDt)
 

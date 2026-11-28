@@ -25,6 +25,16 @@ const SINGULARITY_SWIRL_ACCEL = 180
 const AIM_ASSIST_MIN_SPEED = 240
 const AIM_ASSIST_MAX_DIST = 440
 const AIM_ASSIST_COS_LIMIT = Math.cos((PHYSICS_CONSTANTS.AIM_ASSIST_DEG * Math.PI) / 180)
+const DEFAULT_BOUNCE = 0.78
+const GENTLE_BOUNCE = 0.05
+const DRAG_BOUNCE = 0.45
+
+function clampVelocity(vx: number, vy: number, maxSpeed: number): [number, number] {
+  const speedSq = vx * vx + vy * vy
+  if (speedSq <= maxSpeed * maxSpeed) return [vx, vy]
+  const scale = maxSpeed / Math.sqrt(speedSq)
+  return [vx * scale, vy * scale]
+}
 
 function buildRingArcPoints(radius: number, startAngle: number, endAngle: number, segs = 20): [number, number][] {
   const pts: [number, number][] = []
@@ -39,21 +49,39 @@ function buildRingArcPoints(radius: number, startAngle: number, endAngle: number
 export class TouchInputController {
   private readonly drags = new Map<number, ActiveDrag>()
   private readonly singularities = new Map<number, SingularityState>()
+  private readonly dampenedNeighborIds = new Set<number>()
   private readonly scene: Scene2D
   private readonly bounds: ChamberBounds
   private readonly getBodies: () => ColliderBody[]
   private readonly onVibrate: (style: 'tick' | 'light' | 'medium') => void
+  private readonly onDebugTouch?: (info: {
+    worldX: number
+    worldY: number
+    s2wX: number
+    s2wY: number
+    hitName: string | null
+    nearestDist: number
+  }) => void
 
   constructor(opts: {
     scene: Scene2D
     bounds: ChamberBounds
     getBodies: () => ColliderBody[]
     onVibrate: (style: 'tick' | 'light' | 'medium') => void
+    onDebugTouch?: (info: {
+      worldX: number
+      worldY: number
+      s2wX: number
+      s2wY: number
+      hitName: string | null
+      nearestDist: number
+    }) => void
   }) {
     this.scene = opts.scene
     this.bounds = opts.bounds
     this.getBodies = opts.getBodies
     this.onVibrate = opts.onVibrate
+    this.onDebugTouch = opts.onDebugTouch
   }
 
   attach(): void {
@@ -71,6 +99,7 @@ export class TouchInputController {
       }
     }
     this.drags.clear()
+    this.syncDampenedNeighbors(bodies, new Set<number>())
 
     for (const sing of this.singularities.values()) {
       this.destroySingularityVisual(sing)
@@ -79,10 +108,20 @@ export class TouchInputController {
   }
 
   releaseBodyById(instanceId: number): void {
+    let removed = false
     for (const [pointerId, drag] of this.drags.entries()) {
       if (drag.bodyId === instanceId) {
         this.drags.delete(pointerId)
+        removed = true
       }
+    }
+    const bodies = this.getBodies()
+    const body = bodies.find((b) => b.instanceId === instanceId)
+    if (body && body.isDragging) {
+      this.releaseBodyState(body)
+    }
+    if (removed || this.dampenedNeighborIds.size > 0) {
+      this.reconcileDampenedNeighbors(bodies)
     }
   }
 
@@ -92,10 +131,27 @@ export class TouchInputController {
   }
 
   private handleTouchStart(ev: TouchStartEvent): void {
-    const wx = typeof ev.worldX === 'number' ? ev.worldX : this.toWorld(ev.clientX, ev.clientY)[0]
-    const wy = typeof ev.worldY === 'number' ? ev.worldY : this.toWorld(ev.clientX, ev.clientY)[1]
+    const [s2wX, s2wY] = this.toWorld(ev.clientX, ev.clientY)
+    const wx = typeof ev.worldX === 'number' ? ev.worldX : s2wX
+    const wy = typeof ev.worldY === 'number' ? ev.worldY : s2wY
+
+    let nearestDist = Infinity
+    for (const b of this.getBodies()) {
+      if (b.inPlasma) continue
+      const d = Math.sqrt((b.root.position.x - wx) ** 2 + (b.root.position.y - wy) ** 2)
+      if (d < nearestDist) nearestDist = d
+    }
 
     const grabbed = this.pickBodyAt(wx, wy)
+    this.onDebugTouch?.({
+      worldX: wx,
+      worldY: wy,
+      s2wX,
+      s2wY,
+      hitName: grabbed ? `${grabbed.element.code}(r=${grabbed.radius})` : null,
+      nearestDist: Number.isFinite(nearestDist) ? Math.round(nearestDist) : -1,
+    })
+
     if (grabbed) {
       this.startDrag(ev, grabbed, wx, wy)
       return
@@ -159,6 +215,10 @@ export class TouchInputController {
         const b = this.getBodies().find((item) => item.instanceId === active.bodyId)
         if (!b || b.inPlasma) {
           this.drags.delete(pointerId)
+          if (b) {
+            this.releaseBodyState(b)
+          }
+          this.reconcileDampenedNeighbors()
           return
         }
         const [mwx, mwy] = this.toWorld(pos.clientX, pos.clientY)
@@ -180,9 +240,14 @@ export class TouchInputController {
         const active = this.drags.get(pointerId)
         if (!active) return
         this.drags.delete(pointerId)
-        const b = this.getBodies().find((item) => item.instanceId === active.bodyId)
-        if (!b) return
+        const bodies = this.getBodies()
+        const b = bodies.find((item) => item.instanceId === active.bodyId)
+        if (!b) {
+          this.reconcileDampenedNeighbors(bodies)
+          return
+        }
         this.releaseBodyState(b)
+        this.reconcileDampenedNeighbors(bodies)
         if (!b.inPlasma) {
           this.applyThrowVelocity(b, active.samples)
         }
@@ -191,21 +256,75 @@ export class TouchInputController {
         const active = this.drags.get(pointerId)
         if (!active) return
         this.drags.delete(pointerId)
-        const b = this.getBodies().find((item) => item.instanceId === active.bodyId)
+        const bodies = this.getBodies()
+        const b = bodies.find((item) => item.instanceId === active.bodyId)
         if (b) {
           this.releaseBodyState(b)
         }
+        this.reconcileDampenedNeighbors(bodies)
       },
     })
+  }
+
+  private collectDampenedNeighbors(bodies: ColliderBody[]): Set<number> {
+    const nextDampened = new Set<number>()
+    for (const drag of this.drags.values()) {
+      const dragBody = bodies.find((b) => b.instanceId === drag.bodyId)
+      if (!dragBody || dragBody.inPlasma) continue
+      const pos = dragBody.root.position
+      for (const other of bodies) {
+        if (other.instanceId === dragBody.instanceId || other.inPlasma || other.isDragging) continue
+        const oPos = other.root.position
+        const dx = oPos.x - pos.x
+        const dy = oPos.y - pos.y
+        const zoneR = (dragBody.radius + other.radius) * PHYSICS_CONSTANTS.GENTLE_ZONE_MULTIPLIER
+        if (dx * dx + dy * dy <= zoneR * zoneR) {
+          nextDampened.add(other.instanceId)
+        }
+      }
+    }
+    return nextDampened
+  }
+
+  private syncDampenedNeighbors(bodies: ColliderBody[], nextDampened: Set<number>): void {
+    for (const id of nextDampened) {
+      const body = bodies.find((b) => b.instanceId === id)
+      if (!body || body.isDragging || body.inPlasma) continue
+      const phys = body.root.get(Physics2D)
+      if (phys) {
+        phys.bounce = GENTLE_BOUNCE
+      }
+    }
+
+    for (const id of this.dampenedNeighborIds) {
+      if (nextDampened.has(id)) continue
+      const body = bodies.find((b) => b.instanceId === id)
+      if (!body || body.isDragging || body.inPlasma) continue
+      const phys = body.root.get(Physics2D)
+      if (phys) {
+        phys.bounce = DEFAULT_BOUNCE
+      }
+    }
+
+    this.dampenedNeighborIds.clear()
+    for (const id of nextDampened) {
+      this.dampenedNeighborIds.add(id)
+    }
+  }
+
+  private reconcileDampenedNeighbors(bodies = this.getBodies()): void {
+    if (this.dampenedNeighborIds.size === 0 && this.drags.size === 0) return
+    this.syncDampenedNeighbors(bodies, this.collectDampenedNeighbors(bodies))
   }
 
   private releaseBodyState(body: ColliderBody): void {
     body.isDragging = false
     body.dragPointerId = null
+    if (body.inPlasma) return
     const phys = body.root.get(Physics2D)
     if (phys) {
       phys.gravityScale = body.element.gravity_scale
-      phys.bounce = 0.78
+      phys.bounce = DEFAULT_BOUNCE
       phys.awake = true
     }
   }
@@ -233,14 +352,7 @@ export class TouchInputController {
       vy = assisted[1]
     }
 
-    const finalSpeed = Math.sqrt(vx * vx + vy * vy)
-    if (finalSpeed > PHYSICS_CONSTANTS.V_MAX) {
-      const s = PHYSICS_CONSTANTS.V_MAX / finalSpeed
-      vx *= s
-      vy *= s
-    }
-
-    phys.velocity = [vx, vy]
+    phys.velocity = clampVelocity(vx, vy, PHYSICS_CONSTANTS.V_MAX)
     phys.awake = true
   }
 
@@ -337,6 +449,7 @@ export class TouchInputController {
 
   update(dt: number): void {
     const bodies = this.getBodies()
+    const nextDampened = new Set<number>()
 
     // 1. Drive dragged bodies smoothly toward finger + 40px vertical offset.
     for (const [pointerId, drag] of this.drags.entries()) {
@@ -352,7 +465,7 @@ export class TouchInputController {
       const dx = drag.targetX - pos.x
       const dy = drag.targetY - pos.y
 
-      // Check if held close to another body -> dampen bounce so gentle synthesis holds cleanly.
+      // Dampen bounce symmetrically on dragged body and nearby non-dragged neighbors so gentle synthesis holds cleanly.
       let nearNeighbor = false
       for (const other of bodies) {
         if (other.instanceId === body.instanceId || other.inPlasma) continue
@@ -362,24 +475,20 @@ export class TouchInputController {
         const zoneR = (body.radius + other.radius) * PHYSICS_CONSTANTS.GENTLE_ZONE_MULTIPLIER
         if (ndx * ndx + ndy * ndy <= zoneR * zoneR) {
           nearNeighbor = true
-          break
+          if (!other.isDragging) {
+            nextDampened.add(other.instanceId)
+          }
         }
       }
-      phys.bounce = nearNeighbor ? 0.05 : 0.45
+      phys.bounce = nearNeighbor ? GENTLE_BOUNCE : DRAG_BOUNCE
 
       const gain = nearNeighbor ? 12 : 20
-      let vx = dx * gain
-      let vy = dy * gain
       const maxDragSpeed = nearNeighbor ? PHYSICS_CONSTANTS.V_GENTLE * 0.9 : PHYSICS_CONSTANTS.V_MAX * 0.85
-      const speedSq = vx * vx + vy * vy
-      if (speedSq > maxDragSpeed * maxDragSpeed) {
-        const s = maxDragSpeed / Math.sqrt(speedSq)
-        vx *= s
-        vy *= s
-      }
-      phys.velocity = [vx, vy]
+      phys.velocity = clampVelocity(dx * gain, dy * gain, maxDragSpeed)
       phys.awake = true
     }
+
+    this.syncDampenedNeighbors(bodies, nextDampened)
 
     // 2. Finger singularity (190ms delay before attraction activates).
     for (const sing of this.singularities.values()) {
@@ -427,10 +536,11 @@ export class TouchInputController {
         const vel = phys.velocity
         const pull = SINGULARITY_PULL_ACCEL * (0.35 + falloff * 0.85) * dt
         const swirl = SINGULARITY_SWIRL_ACCEL * falloff * dt
-        phys.velocity = [
+        phys.velocity = clampVelocity(
           vel.x + nx * pull + tx * swirl,
           vel.y + ny * pull + ty * swirl,
-        ]
+          PHYSICS_CONSTANTS.V_MAX,
+        )
         phys.awake = true
       }
     }

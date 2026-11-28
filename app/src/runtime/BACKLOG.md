@@ -6,8 +6,8 @@
 
 ## Текущий статус
 - **Этап `0–6 ч` (Gate 0.5 — Android 60fps-спайк):** **ЗАКРЫТ** (проверено на Google Pixel 8, 60 FPS).
-- **Этап `6–18 ч` (Ядро геймплея и физика):** **ЗАКРЫТ** (проверено на эмуляторе `Jury_4GB`, коммит `c7fea9f`).
-- **Этап `18–30 ч` (Сок, звук и UI):** **ЗАКРЫТ** (`tsc`, `lecodes compile`, `lecodes render`, Debug APK собран).
+- **Этап `6–18 ч` (Ядро геймплея и физика):** **ЗАКРЫТ** (исправлен рассинхрон `Node2D.add()` / `updateBefore`, подтверждено на эмуляторе `Pixel_8_API_37` 59–60 FPS, `31/31` `[DBG_SYNC]`, `0` `[RESCUE]`, `128` `[ENTER]` в границах колбы).
+- **Этап `18–30 ч` (Сок, звук и UI):** **ЗАКРЫТ** (`tsc`, `30/30` доменных тестов, `lecodes compile`, `lecodes app sync android`, Debug APK собран и проверен на `Pixel_8_API_37`).
 - **Следующий этап:** `30–48 ч` — Интеграция с live HTTPS backend (`createLeCodesTransport`), слепой 30-секундный плейтест на реальном Android и публикация в LeStore.
 
 ---
@@ -42,11 +42,14 @@
 1. **`new Node2D({ ... })` ломает создание узла:** создавать `new Node2D()` без аргументов и задавать свойства отдельно.
 2. **Геттер `Physics2D.gravity` вызывает `SIGSEGV`:** только записывать `Physics2D.gravity = [gx, gy]`.
 3. **Свойство `z` и `System` опции:** задавать `z` после создания; поля `System` объявлять публичными.
-4. **Статические стенки и `Shape2D.chain`:** единый замкнутый `Shape2D({ chain, loop: true, flip: true })` (CCW) надёжно держит быстрые тела внутри колбы.
-5. **UI списки и `UIScrollable`:** динамические списки передаются функцией-рендерером `UIRow(() => items.value.map(...))`, горизонтальный скролл — `scrollDirection: 'horizontal'`.
-6. **Макрос `asset()`:** резолвит пути относительно файла, в котором вызван (из `src/runtime/audio.ts` — `../../assets/audio/...`).
-7. **Эмулятор `-gpu swiftshader_indirect`:** не рисует textured quads (`Sprite`/`Text2D`), но корректно рендерит `Path2D`, физику и весь UI HUD.
-8. **CLI нюансы:** `lecodes render --frames 2` для headless-проверки сцен с бесконечным `update(dt)`.
+4. **Статические стены и спавн после `scene.open()`:** тонкий `Shape2D.chain` пропускал тяжёлые тела в углах, а спавн тел до `scene.open()` ломал их физическую инициализацию. Надёжное решение — 4 толстые (`120 px`) невидимые `Sprite`-стены с `Shape2D({ box })` + спавн стартовых элементов строго в `scene.onOpen(...)`.
+5. **Не передавать `Node2D`/`Sprite` в `scene.system(Class, opts)`:** передача нативных handle в опции `System` вызывает `SIGSEGV` на Android SDK 2.14.9.
+6. **UI списки и `UIScrollable`:** динамические списки передаются функцией-рендерером `UIRow(() => items.value.map(...))`, горизонтальный скролл — `scrollDirection: 'horizontal'`.
+7. **Макрос `asset()`:** резолвит пути относительно файла, в котором вызван (из `src/runtime/audio.ts` — `../../assets/audio/...`).
+8. **Эмулятор `-gpu swiftshader_indirect`:** не рисует textured quads (`Sprite`/`Text2D`), но корректно рендерит `Path2D`, физику и весь UI HUD.
+9. **CLI нюансы:** `lecodes render --frames 2` для headless-проверки сцен с бесконечным `update(dt)`.
+10. **`Node2D.add()` (`keepWorld=true`) vs `setParent(root, false)`:** `root.add(...children)` после установки `root.position = [x, y]` пересчитывает локальные координаты детей, созданных в `(0, 0)`, в `(-x, -y)` и вызывает критический рассинхрон визуала и Box2D-тела; всех детей нужно крепить через `child.setParent(root, false)` при `root` в `[0, 0]` и только затем задавать `root.position`.
+11. **Фазы `updateBefore(dt)` / `update(dt)` и `enter`-коллбэк Box2D:** скорости/гравитацию подавать в `updateBefore(dt)`, `phys.enabled = false` не вызывать синхронно внутри `enter` (ставить в очередь до следующего `updateBefore`), не менять `root.scale` на теле с `Physics2D` (масштабировать визуальных детей), и при `gentle`-синтезе демпфировать `bounce` симметрично на обоих шарах (Box2D берёт `max(a, b)`). Подтверждено прогоном на `Pixel_8_API_37` (`31/31` `[DBG_SYNC]`, `9/9` `[DBG_TOUCH]` `maxDrift=0.00`, `0` `[RESCUE]`, `128` `[ENTER]` в колбе, 59–60 FPS).
 
 ---
 

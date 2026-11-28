@@ -70,10 +70,16 @@ export function updateElementBehaviors(
         if (distSq < 16 || distSq > maxRSq) continue
 
         const dist = Math.sqrt(distSq)
-        const accel = Math.min(
+        const touchDist = source.radius + other.radius + 4
+        if (dist <= touchDist) continue
+
+        let accel = Math.min(
           GRAVITY_WELL_MAX_ACCEL,
           GRAVITY_WELL_STRENGTH / (distSq + GRAVITY_WELL_SOFT_SQ),
         )
+        if (dist < touchDist + 18) {
+          accel *= (dist - touchDist) / 18
+        }
         const dv = accel * dt
         const vel = phys.velocity
         const [nvx, nvy] = clampSpeed(
