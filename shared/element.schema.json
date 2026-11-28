@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pocket-collider.local/schemas/element.schema.json",
+  "title": "PocketColliderElement",
+  "type": "object",
+  "required": [
+    "id",
+    "name",
+    "code",
+    "shape",
+    "color_primary",
+    "color_secondary",
+    "behavior",
+    "mass",
+    "gravity_scale",
+    "radius",
+    "flavor"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]{2,32}$",
+      "description": "Стабильный ASCII-идентификатор элемента в snake_case"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 22,
+      "description": "Название элемента на русском (1–2 слова, с заглавной буквы)"
+    },
+    "code": {
+      "type": "string",
+      "pattern": "^[A-Z][a-zA-Z0-9]{0,2}$",
+      "description": "1–3 символа в стиле таблицы Менделеева (например: Dm, Bh, Ur, Pl)"
+    },
+    "shape": {
+      "type": "string",
+      "enum": [
+        "orb",
+        "hex",
+        "crystal",
+        "ring",
+        "star",
+        "core",
+        "wave"
+      ]
+    },
+    "color_primary": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$"
+    },
+    "color_secondary": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$"
+    },
+    "behavior": {
+      "type": "string",
+      "enum": [
+        "neutral",
+        "gravity_well",
+        "repel",
+        "orbit",
+        "unstable",
+        "chain_spark",
+        "time_slow"
+      ]
+    },
+    "mass": {
+      "type": "number",
+      "minimum": 0.3,
+      "maximum": 4.0
+    },
+    "gravity_scale": {
+      "type": "number",
+      "minimum": -0.5,
+      "maximum": 1.5,
+      "description": "Коэффициент гравитации: < 0 даёт всплытие, > 1.0 усиливает тяжесть"
+    },
+    "radius": {
+      "type": "integer",
+      "minimum": 18,
+      "maximum": 34
+    },
+    "flavor": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "Короткая остроумная или научпоп-подпись (до 7 слов)"
+    }
+  }
+}
