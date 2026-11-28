@@ -25,12 +25,12 @@ describe('Roguelike Mutators', () => {
     )
 
     const expectedUnlocks: Record<MutatorId, string> = {
-      antigravity: 'air',
-      explosive_bounce: 'water',
-      hyper_magnet: 'money',
+      explosive_bounce: 'human',
       chain_chaos: 'electricity',
-      turbo_vortex: 'space',
-      heavy_anvil: 'earth',
+      antigravity: 'cat',
+      hyper_magnet: 'money',
+      heavy_anvil: 'coffee',
+      turbo_vortex: 'deadline',
     }
 
     for (const mut of ROGUELIKE_MUTATORS) {
@@ -51,54 +51,54 @@ describe('Roguelike Mutators', () => {
     assert.ok(antigrav)
     assert.equal(antigrav.id, 'antigravity')
     assert.equal(antigrav.badge, '🎈 0-G')
-    assert.equal(antigrav.unlockElementId, 'air')
+    assert.equal(antigrav.unlockElementId, 'cat')
   })
 
-  it('pickMutatorChoices always returns 3 distinct mutators excluding excludeId and prioritizing locked classical elements', () => {
-    const classical = new Set(['water', 'air', 'earth'])
+  it('pickMutatorChoices always returns 3 distinct mutators excluding excludeId and prioritizing locked priority elements (human, electricity, cat)', () => {
+    const priority = new Set(['human', 'electricity', 'cat'])
 
-    // When classical elements are locked, at least 2 of 3 choices must come from locked classical elements
+    // When priority elements are locked, at least 2 of 3 choices must come from locked priority elements
     for (const exclude of [null, 'antigravity', 'turbo_vortex', 'heavy_anvil'] as Array<MutatorId | null>) {
       for (let seed = 0; seed < 10; seed += 1) {
         const choices = pickMutatorChoices(exclude, seed, [])
         assert.equal(choices.length, 3)
 
         const seen = new Set<MutatorId>()
-        let classicalCount = 0
+        let priorityCount = 0
         for (const c of choices) {
           assert.notEqual(c.id, exclude)
           assert.equal(seen.has(c.id), false)
           seen.add(c.id)
-          if (classical.has(c.unlockElementId)) {
-            classicalCount += 1
+          if (priority.has(c.unlockElementId)) {
+            priorityCount += 1
           }
         }
         assert.ok(
-          classicalCount >= 2,
-          `Expected >= 2 classical choices when locked, got ${classicalCount} (exclude=${exclude}, seed=${seed})`,
+          priorityCount >= 2,
+          `Expected >= 2 priority choices when locked, got ${priorityCount} (exclude=${exclude}, seed=${seed})`,
         )
       }
     }
 
-    // When 1 classical ('air') is already unlocked and excludeId is null, remaining 2 classical ('water', 'earth') must appear
+    // When 1 priority ('cat') is already unlocked and excludeId is null, remaining 2 priority ('human', 'electricity') must appear
     for (let seed = 0; seed < 5; seed += 1) {
-      const choices = pickMutatorChoices(null, seed, ['air'])
+      const choices = pickMutatorChoices(null, seed, ['cat'])
       const unlockIds = choices.map((c) => c.unlockElementId)
-      assert.ok(unlockIds.includes('water'))
-      assert.ok(unlockIds.includes('earth'))
+      assert.ok(unlockIds.includes('human'))
+      assert.ok(unlockIds.includes('electricity'))
     }
 
-    // When all 3 classical elements are unlocked, non-classical locked elements are prioritized before already-unlocked ones
-    const nonClassicalChoices = pickMutatorChoices(null, 3, ['air', 'water', 'earth'])
+    // When all 3 priority elements are unlocked, remaining locked elements are prioritized before already-unlocked ones
+    const secondaryChoices = pickMutatorChoices(null, 3, ['human', 'electricity', 'cat'])
     assert.deepEqual(
-      new Set(nonClassicalChoices.map((c) => c.unlockElementId)),
-      new Set(['money', 'electricity', 'space']),
+      new Set(secondaryChoices.map((c) => c.unlockElementId)),
+      new Set(['money', 'coffee', 'deadline']),
     )
 
     // Deterministic for identical seed & unlockedIds
     assert.deepEqual(
-      pickMutatorChoices('chain_chaos', 42, ['air']),
-      pickMutatorChoices('chain_chaos', 42, ['air']),
+      pickMutatorChoices('chain_chaos', 42, ['cat']),
+      pickMutatorChoices('chain_chaos', 42, ['cat']),
     )
   })
 })

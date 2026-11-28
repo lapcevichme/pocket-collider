@@ -10,7 +10,7 @@ export const ROGUELIKE_MUTATORS: readonly MutatorDef[] = [
     badge: '🎈 0-G',
     description: 'Вся колба тянется к потолку. Лови шары в невесомости!',
     accentColor: '#38BDF8',
-    unlockElementId: 'air',
+    unlockElementId: 'cat',
   },
   {
     id: 'explosive_bounce',
@@ -18,7 +18,7 @@ export const ROGUELIKE_MUTATORS: readonly MutatorDef[] = [
     badge: '💥 БОУНС',
     description: 'Стены как батут: упругость 0.96 и турбо-толчок при ударе.',
     accentColor: '#F97316',
-    unlockElementId: 'water',
+    unlockElementId: 'human',
   },
   {
     id: 'hyper_magnet',
@@ -42,7 +42,7 @@ export const ROGUELIKE_MUTATORS: readonly MutatorDef[] = [
     badge: '🌀 ВИХРЬ',
     description: 'Вихрь крутит в 1.6× сильнее, а кулдаун сокращён вдвое.',
     accentColor: '#54A682',
-    unlockElementId: 'space',
+    unlockElementId: 'deadline',
   },
   {
     id: 'heavy_anvil',
@@ -50,11 +50,11 @@ export const ROGUELIKE_MUTATORS: readonly MutatorDef[] = [
     badge: '🔨 ПРЕСС',
     description: 'Гравитация ×2.2 вниз — ударный синтез срабатывает легче.',
     accentColor: '#EF4444',
-    unlockElementId: 'earth',
+    unlockElementId: 'coffee',
   },
 ]
 
-const CLASSICAL_UNLOCK_IDS: ReadonlySet<string> = new Set(['water', 'air', 'earth'])
+const PRIORITY_UNLOCK_IDS: ReadonlySet<string> = new Set(['human', 'electricity', 'cat'])
 
 function shuffleWithSeed<T>(items: T[], seedState: number): { items: T[]; nextState: number } {
   const arr = items.slice()
@@ -87,7 +87,7 @@ export function getMutatorById(id: MutatorId | null | undefined): MutatorDef | n
 /**
  * Deterministically pick 3 distinct mutators (excluding excludeId if specified).
  * Prioritizes mutators whose unlockElementId is not yet in unlockedIds, and guarantees
- * at least 2 of 3 choices unlock classical elements ('water', 'air', 'earth') while
+ * at least 2 of 3 choices unlock priority elements ('human', 'electricity', 'cat') while
  * >= 2 of them remain locked & eligible.
  */
 export function pickMutatorChoices(
@@ -96,7 +96,7 @@ export function pickMutatorChoices(
   unlockedIds?: ReadonlyArray<string>,
 ): MutatorDef[] {
   const unlockedSet = new Set<string>(Array.isArray(unlockedIds) ? unlockedIds : [])
-  const lockedClassical: MutatorDef[] = []
+  const lockedPriority: MutatorDef[] = []
   const lockedOther: MutatorDef[] = []
   const alreadyUnlocked: MutatorDef[] = []
 
@@ -107,8 +107,8 @@ export function pickMutatorChoices(
     }
     if (unlockedSet.has(mut.unlockElementId)) {
       alreadyUnlocked.push(mut)
-    } else if (CLASSICAL_UNLOCK_IDS.has(mut.unlockElementId)) {
-      lockedClassical.push(mut)
+    } else if (PRIORITY_UNLOCK_IDS.has(mut.unlockElementId)) {
+      lockedPriority.push(mut)
     } else {
       lockedOther.push(mut)
     }
@@ -117,15 +117,15 @@ export function pickMutatorChoices(
   const initialSeed =
     (Math.floor(Number.isFinite(seedNum) ? seedNum : 0) * 2654435761 + 0x9e3779b9) >>> 0
 
-  const shuffledClassical = shuffleWithSeed(lockedClassical, initialSeed)
-  const guaranteedClassicalCount = Math.min(2, shuffledClassical.items.length)
-  const picked: MutatorDef[] = shuffledClassical.items.slice(0, guaranteedClassicalCount)
+  const shuffledPriority = shuffleWithSeed(lockedPriority, initialSeed)
+  const guaranteedPriorityCount = Math.min(2, shuffledPriority.items.length)
+  const picked: MutatorDef[] = shuffledPriority.items.slice(0, guaranteedPriorityCount)
 
-  // Mix remaining locked classical mutators with other locked mutators for slot #3 (or #2/#3)
-  const remainingLockedPool = shuffledClassical.items
-    .slice(guaranteedClassicalCount)
+  // Mix remaining locked priority mutators with other locked mutators for remaining slots
+  const remainingLockedPool = shuffledPriority.items
+    .slice(guaranteedPriorityCount)
     .concat(lockedOther)
-  const shuffledOtherLocked = shuffleWithSeed(remainingLockedPool, shuffledClassical.nextState)
+  const shuffledOtherLocked = shuffleWithSeed(remainingLockedPool, shuffledPriority.nextState)
   for (let i = 0; i < shuffledOtherLocked.items.length && picked.length < 3; i++) {
     picked.push(shuffledOtherLocked.items[i])
   }

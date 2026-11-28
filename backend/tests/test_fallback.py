@@ -7,6 +7,8 @@ from typing import Any
 import jsonschema
 
 from app.fallback import (
+    _FLAVORS,
+    _SAME_PAIR_BASE,
     compute_resonance_bonus,
     generate_fallback_element,
     generate_fallback_verdict,
@@ -116,3 +118,29 @@ def test_scan_fallback_deterministic_and_schema_valid(element_schema: dict[str, 
         assert el1.model_dump() == el2.model_dump()
         assert len(obj1) >= 2
         jsonschema.validate(instance=el1.model_dump(), schema=element_schema)
+
+
+def test_generic_fallback_pools_have_no_office_or_cat_bias(
+    element_schema: dict[str, Any],
+) -> None:
+    banned_tokens = ("кофе", "дедлайн", "кранч", "отпуск", "безопасник", "кот", "кошк")
+    for cond, lines in _FLAVORS.items():
+        for line in lines:
+            assert len(line) <= 64, f"Flavor too long for {cond}: {line}"
+            lowered = line.lower()
+            for token in banned_tokens:
+                assert token not in lowered, f"Bias token '{token}' leaked into _FLAVORS[{cond}]: {line}"
+
+    for cond, bases in _SAME_PAIR_BASE.items():
+        for base in bases:
+            lowered = base.lower()
+            for token in banned_tokens:
+                assert token not in lowered, f"Bias token '{token}' leaked into _SAME_PAIR_BASE[{cond}]: {base}"
+
+    for a, b in (("Огонь", "Воздух"), ("Земля", "Вода"), ("Человек", "Воздух")):
+        for cond in ("gentle", "impact", "centrifuge"):
+            el = generate_fallback_element(a, b, cond)  # type: ignore[arg-type]
+            jsonschema.validate(instance=el.model_dump(), schema=element_schema)
+            combined = f"{el.name} {el.flavor}".lower()
+            for token in banned_tokens:
+                assert token not in combined, f"Bias token '{token}' leaked for {a}+{b}:{cond}"

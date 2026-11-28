@@ -3,7 +3,7 @@
 // Keep synchronized with AGENTS.md, docs/SPEC.md, and docs/CONTRACTS.md.
 
 export const STORAGE_KEYS = {
-  PROGRESS: 'pocket_collider_v3:progress',
+  PROGRESS: 'pocket_collider_v5:progress',
   CLIENT_ID: 'pocket_collider_v1:client_id',
   SETTINGS: 'pocket_collider_v1:settings',
 } as const

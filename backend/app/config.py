@@ -107,6 +107,6 @@ def load_settings() -> Settings:
         vision_timeout_sec=max(1.0, float(os.getenv("VISION_TIMEOUT_SEC", "7.5"))),
         llm_max_tokens=max(64, int(os.getenv("LLM_MAX_TOKENS", "160"))),
         llm_temperature=float(os.getenv("LLM_TEMPERATURE", "0.7")),
-        cache_namespace=os.getenv("CACHE_NAMESPACE", "v3").strip() or "v3",
+        cache_namespace=os.getenv("CACHE_NAMESPACE", "v4").strip() or "v4",
         cors_allow_origins=cors_origins or ("*",),
     )

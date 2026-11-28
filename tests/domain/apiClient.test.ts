@@ -14,9 +14,9 @@ afterEach(() => {
   globalThis.FormData = originalFormData
 })
 
-describe('V3 constants', () => {
-  it('uses V3 storage key and judge/scan API timeouts', () => {
-    assert.equal(STORAGE_KEYS.PROGRESS, 'pocket_collider_v3:progress')
+describe('V5 constants', () => {
+  it('uses V5 storage key and judge/scan API timeouts', () => {
+    assert.equal(STORAGE_KEYS.PROGRESS, 'pocket_collider_v5:progress')
     assert.equal(STORAGE_KEYS.CLIENT_ID, 'pocket_collider_v1:client_id')
     assert.equal(STORAGE_KEYS.SETTINGS, 'pocket_collider_v1:settings')
     assert.equal(API_DEFAULTS.JUDGE_TIMEOUT_MS, 3800)

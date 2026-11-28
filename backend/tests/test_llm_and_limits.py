@@ -9,9 +9,11 @@ from typing import Any, Callable
 
 import httpx
 import jsonschema
+import pytest
 from fastapi.testclient import TestClient
 
-from app.config import Settings
+from app.config import BACKEND_ROOT, Settings, load_settings
+from app.llm import _CONDITION_DESCRIPTIONS, _SYSTEM_PROMPT, validate_llm_element
 
 
 def _valid_llm_element(
@@ -525,3 +527,80 @@ def test_scan_endpoint_multipart_json_and_invalid_fallbacks(
         assert r_rl.status_code == 200
         assert r_rl.json()["source"] == "server_fallback"
         assert len(vision_calls) == 2
+
+
+def test_v4_cache_namespace_default_and_world_alchemy_prompt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("CACHE_NAMESPACE", raising=False)
+    cfg = load_settings()
+    assert cfg.cache_namespace == "v4"
+
+    env_example = (BACKEND_ROOT / ".env.example").read_text(encoding="utf-8")
+    assert "CACHE_NAMESPACE=v4" in env_example
+
+    for example in ("Гроза", "Лава", "Дракон", "Пицца", "Воздухан", "Космонавт", "Эспрессо", "Робот"):
+        assert example in _SYSTEM_PROMPT
+    assert "АНТИ-ПЕРЕКОС" in _SYSTEM_PROMPT
+    assert "АНТИ-СКЛЕЙКА" in _SYSTEM_PROMPT
+    for anti in ("Борщкофе", "Кофедым", "Взрыв На Взрыве", "Вольт-Волна"):
+        assert anti in _SYSTEM_PROMPT
+
+    for cond in ("gentle", "impact", "centrifuge"):
+        desc = _CONDITION_DESCRIPTIONS[cond].lower()
+        assert "кранч" not in desc
+        assert "паника" not in desc
+
+
+def test_validate_llm_element_anti_gluing_and_crunch_bias(
+    element_schema: dict[str, Any],
+) -> None:
+    # 1) Direct concatenation / space / hyphen join in either order is rejected
+    for glued_name in ("Борщкофе", "Борщ Кофе", "Борщ-Кофе", "Кофеборщ"):
+        model, reason = validate_llm_element(
+            _valid_llm_element(elem_id="glued_item", name=glued_name),
+            input_a_norm="борщ",
+            input_b_norm="кофе",
+            elem_a=None,
+            elem_b=None,
+            element_schema=element_schema,
+        )
+        assert model is None
+        assert reason == "banned_input_gluing"
+
+    # 2) Repeated 4+ char word/stem in name is rejected
+    for repeated_name in ("Взрыв На Взрыве", "Кофе Кофе"):
+        model, reason = validate_llm_element(
+            _valid_llm_element(elem_id="rep_item", name=repeated_name),
+            input_a_norm="взрыв",
+            input_b_norm="огонь",
+            elem_a=None,
+            elem_b=None,
+            element_schema=element_schema,
+        )
+        assert model is None
+        assert reason == "banned_repeated_word"
+
+    # 3) "кранч" is rejected when neither input is кранч or дедлайн
+    model, reason = validate_llm_element(
+        _valid_llm_element(elem_id="wet_crunch", name="Мокрый Кранч"),
+        input_a_norm="вода",
+        input_b_norm="огонь",
+        elem_a=None,
+        elem_b=None,
+        element_schema=element_schema,
+    )
+    assert model is None
+    assert reason == "banned_crunch_bias"
+
+    # 4) "кранч" is allowed when дедлайн is one of the inputs
+    model_ok, reason_ok = validate_llm_element(
+        _valid_llm_element(elem_id="night_crunch", name="Ночной Кранч"),
+        input_a_norm="дедлайн",
+        input_b_norm="кофе",
+        elem_a=None,
+        elem_b=None,
+        element_schema=element_schema,
+    )
+    assert model_ok is not None
+    assert reason_ok is None
