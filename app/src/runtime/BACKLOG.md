@@ -8,7 +8,8 @@
 - **Этап `0–6 ч` (Gate 0.5 — Android 60fps-спайк):** **ЗАКРЫТ** (проверено на Google Pixel 8, 60 FPS).
 - **Этап `6–18 ч` (Ядро геймплея и физика):** **ЗАКРЫТ** (исправлен рассинхрон `Node2D.add()` / `updateBefore`, подтверждено на эмуляторе `Pixel_8_API_37` 59–60 FPS, `31/31` `[DBG_SYNC]`, `0` `[RESCUE]`, `128` `[ENTER]` в границах колбы).
 - **Этап `18–30 ч` (Сок, звук и UI):** **ЗАКРЫТ** (`tsc`, `30/30` доменных тестов, `lecodes compile`, `lecodes app sync android`, Debug APK собран и проверен на `Pixel_8_API_37`).
-- **Следующий этап:** `30–48 ч` — Интеграция с live HTTPS backend (`createLeCodesTransport`), слепой 30-секундный плейтест на реальном Android и публикация в LeStore.
+- **Этап `30–48 ч` (V2 UX, геймдизайн и стабильность):** **ЗАКРЫТ НА ЭМУЛЯТОРЕ** (`39/39` доменных тестов, `tsc` PASS, `lecodes compile` 662 KB PASS, `Pixel_8_API_37`: `12/12` `[DBG_SYNC]`, `3/3` `[DBG_TOUCH]` `maxDrift=0.00`, `0` `[RESCUE]`, `54–62 FPS`, `0` крашей; хардверный прогон `onPause`/`onResume` на физическом Pixel 8 `3B291FDJH003AS` ожидает подключения по USB).
+- **Следующий этап:** Подключить Pixel 8 по USB для проверки `onPause`/`onResume` и `share()`, подключить live HTTPS backend (`BACKEND_API_URL`) при наличии VPS, публикация в LeStore + запись видео для Этапа 1.
 
 ---
 
@@ -35,6 +36,14 @@
 - [x] Оверлей «Кодекс» ([overlays.ts](overlays.ts)): статус 4 квестов, вкладки «Элементы» / «Формулы», сброс активных жестов `input.cancelAll()` при открытии.
 - [x] Кульминация «Коллапс» ([collapse.ts](collapse.ts), [overlays.ts](overlays.ts)): 8 процедурных трещин `Path2D`, имплозия всех тел в центр, вспышка + `Camera2D` zoom-punch, рождение Супер-Артефакта, генерация открытки `Canvas → toFile()` + нативный `share()` и переход в свободную песочницу.
 
+### Этап 30–48 ч (V2): UX, геймдизайн, стабильность и подготовка к релизу
+- [x] **Динамический Quest Coach + 20 Гц `Path2D`-индикаторы** ([questCoach.ts](../domain/questCoach.ts), [colliderGame.ts](colliderGame.ts), [behaviors.ts](behaviors.ts)): кликабельная верхняя строка квеста (`btn_quest_cycle`), 4 Гц автообновление + мгновенный рефреш на спавне/удалении/открытии, предвыделенные `orbitTetherPath`, `orbitProgressPath`, `slowProgressPath`, `overheatFramePath` (500 мс вспышка на встряску), подсветка искро-заряда (`glowSprite.opacity = 0.85`), точный сброс `orbitDurationSec` в `behaviors.ts`.
+- [x] **Заряды реактора `4/4` + Шлюз утилизации** ([colliderGame.ts](colliderGame.ts), [input.ts](input.ts)): `REACTOR_FEED` (`4/4`, реген `+1` каждые `1600 мс`, возврат `+1` за синтез и шлюз), спирально-сеточный поиск свободной точки спавна (`findFreeSpawnPoint`), нижний красный `Path2D`-шлюз при драге (`onDragRelease` при `worldY <= bottom + innerBottomPad + 44` уничтожает шар с вспышкой и возвращает `+1 ⚡`).
+- [x] **Баланс фоллбэков и комбо режимов** ([progression.ts](../domain/progression.ts), [colliderGame.ts](colliderGame.ts)): пониженный вклад `local_fallback`-изотопов в Резонанс (`+2%` новый / `+1%` повтор), комбо-стрик чередования режимов `мягко → удар → вихрь` в окне `12 с` (`mode_combo`: `+3%` / `+5%`), иконки `BEHAVIOR_META` в доке и сортировка кураторских элементов перед изотопами.
+- [x] **Кодекс с 3 вкладками и ручной Коллапс на 7/7 Артефактов** ([overlays.ts](overlays.ts), [colliderGame.ts](colliderGame.ts)): вкладки `Элементы` (tap-to-spawn прямо в колбу с закрытием модалки), `Формулы` (матрица троек режимов `???` для стартовых пар), `Артефакты (U/7)`; убран авто-запуск Коллапса при 100% в пользу ручной кнопки `КОЛЛАПС!` (повторяется для сбора всех 7/7 артефактов).
+- [x] **Инфраструктура, шаринг и фикс `onPause` SIGSEGV** ([collapse.ts](collapse.ts), [main.ts](main.ts)): в имплозии масштабируются только визуальные дочерние узлы (без `root.scale` на теле `Physics2D`), `shareCollapseCard` возвращает `Promise<boolean>` с логом `[SHARE] ok/err`, персистентный `clientId` (`pocket_collider_v1:client_id`) и условный `createLeCodesTransport`, старт `audio.startAmbient()` и флага `sceneOpened` внутри `scene.onOpen(...)` + защита `pause`/`resume` коллбэков (`try/catch`, `if (!sceneOpened) return`).
+- [x] **Проверка V2 на `Pixel_8_API_37`:** `39/39` доменных тестов (9 сьютов), `npx tsc --noEmit` PASS, `lecodes compile` (662 KB) PASS, `lecodes app sync android` (`676303` B `app.js`) + `./gradlew assembleDebug` PASS; по 9 скриншотам и логкату (`PID=4251`): `12/12` `[DBG_SYNC]` (`spriteLocal=(0.0,0.0)`), `3/3` `[DBG_TOUCH]` (`maxDrift=0.00`), `1` `[DBG_MOTION]`, `0` `[RESCUE]`, `33` `[ENTER]`, `54–62 FPS` (`60 FPS` стабильно), `0` крашей.
+
 ---
 
 ## Найденные проблемы и особенности LeCodes Android SDK (2.14.9)
@@ -49,13 +58,14 @@
 8. **Эмулятор `-gpu swiftshader_indirect`:** не рисует textured quads (`Sprite`/`Text2D`), но корректно рендерит `Path2D`, физику и весь UI HUD.
 9. **CLI нюансы:** `lecodes render --frames 2` для headless-проверки сцен с бесконечным `update(dt)`.
 10. **`Node2D.add()` (`keepWorld=true`) vs `setParent(root, false)`:** `root.add(...children)` после установки `root.position = [x, y]` пересчитывает локальные координаты детей, созданных в `(0, 0)`, в `(-x, -y)` и вызывает критический рассинхрон визуала и Box2D-тела; всех детей нужно крепить через `child.setParent(root, false)` при `root` в `[0, 0]` и только затем задавать `root.position`.
-11. **Фазы `updateBefore(dt)` / `update(dt)` и `enter`-коллбэк Box2D:** скорости/гравитацию подавать в `updateBefore(dt)`, `phys.enabled = false` не вызывать синхронно внутри `enter` (ставить в очередь до следующего `updateBefore`), не менять `root.scale` на теле с `Physics2D` (масштабировать визуальных детей), и при `gentle`-синтезе демпфировать `bounce` симметрично на обоих шарах (Box2D берёт `max(a, b)`). Подтверждено прогоном на `Pixel_8_API_37` (`31/31` `[DBG_SYNC]`, `9/9` `[DBG_TOUCH]` `maxDrift=0.00`, `0` `[RESCUE]`, `128` `[ENTER]` в колбе, 59–60 FPS).
+11. **Фазы `updateBefore(dt)` / `update(dt)` и `enter`-коллбэк Box2D:** скорости/гравитацию подавать в `updateBefore(dt)`, `phys.enabled = false` не вызывать синхронно внутри `enter` (ставить в очередь до следующего `updateBefore`), не менять `root.scale` на теле с `Physics2D` (масштабировать визуальных детей — в том числе в `collapse.ts` при имплозии), и при `gentle`-синтезе демпфировать `bounce` симметрично на обоих шарах (Box2D берёт `max(a, b)`). Подтверждено прогоном на `Pixel_8_API_37` (`31/31` `[DBG_SYNC]` в V1 и `12/12` `[DBG_SYNC]`, `3/3` `[DBG_TOUCH]` `maxDrift=0.00`, `0` `[RESCUE]` в V2).
+12. **Гонка `MainActivity.onPause -> LecodesEngine.pause -> ownedCreate` на Android:** запуск эмбиента и коллбэки `app` (`pause`/`resume`) должны быть завязаны на флаг `sceneOpened`, выставляемый внутри `scene.onOpen(...)`, с `try/catch` вокруг `motion.stop()` и `audio.onAppPause()`.
 
 ---
 
 ## Следующие задачи (Backlog)
 
-### Этап 30–48 ч: Полировка и релиз
-- [ ] Интеграция с live HTTPS backend (`createLeCodesTransport` + постоянный `clientId` в `pocket_collider_v1:client_id`) + проверка оффлайн-фоллбэка.
-- [ ] Слепой 30-секундный плейтест на реальном Android (Pixel 8: 60 FPS, проверка `repel` cut-line, проверка звука и `share()`).
+### Финальный релиз
+- [ ] Подключить физический Pixel 8 (`3B291FDJH003AS`) по USB: проверить `onPause`/`onResume` (`KEYCODE_HOME` + возврат без `SIGSEGV`) и нативный `share()`.
+- [ ] Опционально прописать постоянный `BACKEND_API_URL` (`https://...`) в `app/main.ts` для Tier 2 `createLeCodesTransport` (при отсутствии сети оффлайн Tier 1 + Tier 3 полностью автономны).
 - [ ] Публикация в LeStore + проверка QR-кода на чистом устройстве + запись экранного видео для Этапа 1.

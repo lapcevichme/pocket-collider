@@ -133,7 +133,12 @@ export class CollapseDirector {
         phys.velocity = [dx * pull - dy * 3.5, dy * pull + dx * 3.5]
         phys.awake = true
         const shrink = Math.max(0.25, 1 - t * 0.72)
-        body.root.scale = [shrink, shrink]
+        body.shapeSprite.scale = [shrink, shrink]
+        body.glowSprite.scale = [shrink, shrink]
+        body.auraPath.scale = [shrink, shrink]
+        body.codeLabel.scale = [shrink, shrink]
+        body.nameLabel.scale = [shrink, shrink]
+        body.nameLabel.position = [0, -(body.radius + 12) * shrink]
       }
 
       if (this.elapsedSec >= IMPLOSION_DURATION_SEC) {
@@ -200,7 +205,7 @@ export class CollapseDirector {
   }
 }
 
-export async function shareCollapseCard(result: CollapseResult): Promise<void> {
+export async function shareCollapseCard(result: CollapseResult): Promise<boolean> {
   try {
     const card = new Canvas(720, 420)
     card.fillStyle = '#070B14'
@@ -257,7 +262,11 @@ export async function shareCollapseCard(result: CollapseResult): Promise<void> {
 
     const file = await card.toFile('pocket-collider-artifact.png')
     share(file, result.shareText)
-  } catch {
-    // Graceful no-op on hosts without Canvas/share support
+    console.log('[SHARE] ok')
+    return true
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    console.log(`[SHARE] err=${message}`)
+    return false
   }
 }

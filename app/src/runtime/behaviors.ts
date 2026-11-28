@@ -151,8 +151,12 @@ export function updateElementBehaviors(
 
   // 2. Per-body behaviors: orbit (PD controller) and unstable (fuse + stagger detonation)
   for (const body of active) {
-    if (body.element.behavior === 'orbit' && !body.isDragging) {
-      updateOrbitBody(body, active, dt, cb)
+    if (body.element.behavior === 'orbit') {
+      if (body.isDragging) {
+        body.orbitDurationSec = 0
+      } else {
+        updateOrbitBody(body, active, dt, cb)
+      }
     }
 
     if (body.element.behavior === 'unstable') {
@@ -327,7 +331,12 @@ function updateOrbitBody(
   }
 
   // Track sustained orbit around gravity_well for Quest q1 (>= 2.0s).
-  if (anchor.element.behavior === 'gravity_well' && Math.abs(radialErr) <= 62) {
+  if (anchor.element.behavior !== 'gravity_well' || Math.abs(radialErr) > 68) {
+    body.orbitDurationSec = 0
+    return
+  }
+
+  if (Math.abs(radialErr) <= 62) {
     body.orbitDurationSec += dt
     if (
       !body.orbitReported &&

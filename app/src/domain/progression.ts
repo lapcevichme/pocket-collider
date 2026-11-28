@@ -463,6 +463,16 @@ function resolvePhysicsEventRule(event: PhysicsEvent): PhysicsEventRule {
         delta: RESONANCE_RULES.OVERHEAT_SHAKE_DELTA,
         cooldownMs: RESONANCE_RULES.OVERHEAT_SHAKE_COOLDOWN_MS,
       }
+    case 'mode_combo':
+      return {
+        eligible: event.streak >= 2,
+        questId: null,
+        delta:
+          event.streak >= 3
+            ? RESONANCE_RULES.MODE_COMBO_STREAK3_DELTA
+            : RESONANCE_RULES.MODE_COMBO_DELTA,
+        cooldownMs: RESONANCE_RULES.MODE_COMBO_COOLDOWN_MS,
+      }
   }
 }
 
@@ -581,10 +591,15 @@ export function createProgressionEngine(config: {
       state.formulas.push(entry)
     }
 
-    const rawDelta = isNewElement
-      ? RESONANCE_RULES.DISCOVERY_NEW_DELTA +
-        (result.is_first_discovery ? RESONANCE_RULES.DISCOVERY_FIRST_BONUS_DELTA : 0)
-      : RESONANCE_RULES.DISCOVERY_REPEAT_DELTA
+    const rawDelta =
+      result.source === 'local_fallback'
+        ? isNewElement
+          ? RESONANCE_RULES.DISCOVERY_FALLBACK_DELTA
+          : RESONANCE_RULES.DISCOVERY_FALLBACK_REPEAT_DELTA
+        : isNewElement
+          ? RESONANCE_RULES.DISCOVERY_NEW_DELTA +
+            (result.is_first_discovery ? RESONANCE_RULES.DISCOVERY_FIRST_BONUS_DELTA : 0)
+          : RESONANCE_RULES.DISCOVERY_REPEAT_DELTA
 
     const prevResonance = state.resonance
     state.resonance = clampResonance(prevResonance + rawDelta)

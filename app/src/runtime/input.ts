@@ -54,6 +54,7 @@ export class TouchInputController {
   private readonly bounds: ChamberBounds
   private readonly getBodies: () => ColliderBody[]
   private readonly onVibrate: (style: 'tick' | 'light' | 'medium') => void
+  private readonly onDragRelease?: (body: ColliderBody, worldX: number, worldY: number) => boolean
   private readonly onDebugTouch?: (info: {
     worldX: number
     worldY: number
@@ -68,6 +69,7 @@ export class TouchInputController {
     bounds: ChamberBounds
     getBodies: () => ColliderBody[]
     onVibrate: (style: 'tick' | 'light' | 'medium') => void
+    onDragRelease?: (body: ColliderBody, worldX: number, worldY: number) => boolean
     onDebugTouch?: (info: {
       worldX: number
       worldY: number
@@ -81,7 +83,25 @@ export class TouchInputController {
     this.bounds = opts.bounds
     this.getBodies = opts.getBodies
     this.onVibrate = opts.onVibrate
+    this.onDragRelease = opts.onDragRelease
     this.onDebugTouch = opts.onDebugTouch
+  }
+
+  hasActiveDrag(): boolean {
+    return this.drags.size > 0
+  }
+
+  getDraggedBodies(): ColliderBody[] {
+    if (this.drags.size === 0) return []
+    const bodies = this.getBodies()
+    const dragged: ColliderBody[] = []
+    for (const drag of this.drags.values()) {
+      const body = bodies.find((b) => b.instanceId === drag.bodyId)
+      if (body && !body.inPlasma) {
+        dragged.push(body)
+      }
+    }
+    return dragged
   }
 
   attach(): void {
@@ -246,9 +266,12 @@ export class TouchInputController {
           this.reconcileDampenedNeighbors(bodies)
           return
         }
+        const releaseX = active.targetX
+        const releaseY = active.targetY
         this.releaseBodyState(b)
         this.reconcileDampenedNeighbors(bodies)
         if (!b.inPlasma) {
+          if (this.onDragRelease?.(b, releaseX, releaseY)) return
           this.applyThrowVelocity(b, active.samples)
         }
       },

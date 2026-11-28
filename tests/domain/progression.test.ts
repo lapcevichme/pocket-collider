@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import { RESONANCE_RULES } from '../../app/src/domain/constants.ts'
+import { generateLocalFallback } from '../../app/src/domain/fallback.ts'
 import { createProgressionEngine } from '../../app/src/domain/progression.ts'
 import type { SynthesisResult } from '../../app/src/domain/types.ts'
 import { loadSeedGraph, makeElement } from './_helpers.ts'
@@ -218,5 +220,86 @@ describe('ProgressionEngine', () => {
       assert.equal(st.quests.length, 4)
       assert.ok(seed.starters.every((id) => id in st.discoveredElements))
     }
+  })
+
+  it('awards reduced resonance deltas for local_fallback discoveries (new and repeat)', () => {
+    const engine = createProgressionEngine({ seed })
+    const fallbackEl = generateLocalFallback(seed.elements.steam, seed.elements.protostar, 'gentle')
+
+    const firstFallback = engine.recordDiscovery(
+      {
+        key: 'пар+протозвезда:gentle',
+        element: fallbackEl,
+        condition: 'gentle',
+        is_first_discovery: true,
+        cached: false,
+        source: 'local_fallback',
+      },
+      seed.elements.steam,
+      seed.elements.protostar,
+    )
+    assert.equal(firstFallback.isNewElement, true)
+    assert.equal(firstFallback.resonanceDelta, RESONANCE_RULES.DISCOVERY_FALLBACK_DELTA)
+    assert.equal(firstFallback.snapshot.resonance, 2)
+
+    const repeatFallback = engine.recordDiscovery(
+      {
+        key: 'пар+протозвезда:gentle',
+        element: fallbackEl,
+        condition: 'gentle',
+        is_first_discovery: false,
+        cached: true,
+        source: 'local_fallback',
+      },
+      seed.elements.steam,
+      seed.elements.protostar,
+    )
+    assert.equal(repeatFallback.isNewElement, false)
+    assert.equal(repeatFallback.resonanceDelta, RESONANCE_RULES.DISCOVERY_FALLBACK_REPEAT_DELTA)
+    assert.equal(repeatFallback.snapshot.resonance, 3)
+
+    // Curated seed discovery still awards full +10 (+5 first bonus)
+    const curatedFirst = engine.recordDiscovery(
+      {
+        key: 'вода+огонь:gentle',
+        element: seed.elements.steam,
+        condition: 'gentle',
+        is_first_discovery: true,
+        cached: false,
+        source: 'seed',
+      },
+      seed.elements.water,
+      seed.elements.fire,
+    )
+    assert.equal(
+      curatedFirst.resonanceDelta,
+      RESONANCE_RULES.DISCOVERY_NEW_DELTA + RESONANCE_RULES.DISCOVERY_FIRST_BONUS_DELTA,
+    )
+  })
+
+  it('handles mode_combo physics events with streak thresholds and 1500ms cooldown', () => {
+    const engine = createProgressionEngine({ seed })
+
+    const streak1 = engine.recordPhysicsEvent({ type: 'mode_combo', streak: 1 }, 1000)
+    assert.equal(streak1.resonanceDelta, 0)
+    assert.equal(streak1.completedQuest, null)
+
+    const streak2 = engine.recordPhysicsEvent({ type: 'mode_combo', streak: 2 }, 1000)
+    assert.equal(streak2.resonanceDelta, RESONANCE_RULES.MODE_COMBO_DELTA)
+    assert.equal(streak2.snapshot.resonance, 3)
+
+    // Within 1500ms cooldown -> blocked
+    const spam = engine.recordPhysicsEvent({ type: 'mode_combo', streak: 3 }, 2000)
+    assert.equal(spam.resonanceDelta, 0)
+
+    // After 1500ms cooldown -> streak >= 3 awards MODE_COMBO_STREAK3_DELTA (5)
+    const streak3 = engine.recordPhysicsEvent({ type: 'mode_combo', streak: 3 }, 2500)
+    assert.equal(streak3.resonanceDelta, RESONANCE_RULES.MODE_COMBO_STREAK3_DELTA)
+    assert.equal(streak3.snapshot.resonance, 8)
+
+    // Higher streak (e.g. 4) also uses MODE_COMBO_STREAK3_DELTA after cooldown
+    const streak4 = engine.recordPhysicsEvent({ type: 'mode_combo', streak: 4 }, 4100)
+    assert.equal(streak4.resonanceDelta, RESONANCE_RULES.MODE_COMBO_STREAK3_DELTA)
+    assert.equal(streak4.snapshot.resonance, 13)
   })
 })

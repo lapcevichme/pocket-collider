@@ -128,6 +128,7 @@ export type PhysicsEvent =
   | { type: 'centrifuge_merged'; aId: string; bId: string; resultElementId: string }
   | { type: 'chain_reaction'; affectedCount: number }
   | { type: 'overheat_shake' }
+  | { type: 'mode_combo'; streak: number }
 
 export interface DiscoveredFormula {
   aId: string
@@ -168,4 +169,41 @@ export interface CollapseResult {
   completedQuestsCount: number
   shareText: string
   snapshot: ProgressionSnapshot
+}
+
+export interface BehaviorMeta {
+  icon: string
+  labelRu: string
+  shortHintRu: string
+  accentColor: string
+}
+
+export interface QuestCoachStep {
+  questId: QuestDef['id']
+  title: string
+  stepLabel: string
+  hintText: string
+  recipeHint: string
+  progressRatio: number
+  isCompleted: boolean
+}
+
+export interface RecipeTripletRow {
+  aId: string
+  bId: string
+  aName: string
+  bName: string
+  gentleName: string | null
+  impactName: string | null
+  centrifugeName: string | null
+}
+
+export interface CuratedDiscoveryStats {
+  curatedDiscovered: number
+  curatedTotal: number
+  fallbackDiscovered: number
+  formulasDiscovered: number
+  recipesTotal: number
+  artifactsUnlocked: number
+  artifactsTotal: number
 }

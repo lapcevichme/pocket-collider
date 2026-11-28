@@ -7,16 +7,23 @@
 // - 6 active behaviors + PhysicsEvent emission + localStorage persistence
 
 import {
+  BEHAVIOR_META,
   createProgressionEngine,
   createReactionEngine,
+  getQuestCoachStep,
   getStarterElements,
+  isFallbackElement,
   PHYSICS_CONSTANTS,
+  REACTOR_FEED,
+  RESONANCE_RULES,
   STORAGE_KEYS,
   type Condition,
   type ElementDef,
   type PhysicsEvent,
   type ProgressionEngine,
+  type QuestDef,
   type ReactionEngine,
+  type ReactionTransport,
   type SeedGraphData,
 } from '../domain/index'
 import { AudioManager } from './audio'
@@ -49,10 +56,16 @@ import type {
   VortexState,
 } from './types'
 
+const SHOW_DEBUG_HUD = true
 const ARC_SEGMENTS = 18
 const IDLE_HINT_COOLDOWN_MS = 4500
 const VORTEX_CORE_RADIUS_PX = 145
 const VORTEX_MERGE_CONTACT_MS = 260
+const CONDITION_LABELS_RU: Record<Condition, string> = {
+  gentle: 'мягко',
+  impact: 'удар',
+  centrifuge: 'вихрь',
+}
 
 function buildArcPoints(
   radius: number,
@@ -114,6 +127,7 @@ export interface ColliderGameOptions {
   bounds: ChamberBounds
   motion: MotionController
   audio: AudioManager
+  transport?: ReactionTransport | null
 }
 
 export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
@@ -123,6 +137,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   bounds!: ChamberBounds
   motion!: MotionController
   audio!: AudioManager
+  transport?: ReactionTransport | null
 
   private reactionEngine!: ReactionEngine
   private progression!: ProgressionEngine
@@ -165,8 +180,21 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   private currentFps = 60
   private startersSpawned = false
 
+  // Reactor feed charges, combo streak, quest coach & live visual throttling state
+  private feedCharges: number = REACTOR_FEED.MAX_CHARGES
+  private feedRechargeAccumMs = 0
+  private selectedQuestId: QuestDef['id'] | null = null
+  private questRefreshAccumMs = 0
+  private liveVisualAccumMs = 0
+  private overheatFlashRemainingMs = 0
+  private ventHighlighted = false
+  private lastSynthCondition: Condition | null = null
+  private modeComboStreak = 0
+  private modeComboUntilMs = 0
+
   // Reactive HUD signals
   private readonly hudQuest = signal('Квест: —')
+  private readonly hudQuestStep = signal('')
   private readonly hudResonance = signal('Резонанс: 0% | 4 откр.')
   private readonly hudResonancePct = signal(0)
   private readonly hudCollapseReady = signal(false)
@@ -174,6 +202,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   private readonly hudDebugHitboxes = signal(false)
   private readonly hudBanner = signal('')
   private readonly hudVortexLabel = signal('Вихрь')
+  private readonly hudFeedCharges = signal(`⚡ ${REACTOR_FEED.MAX_CHARGES}/${REACTOR_FEED.MAX_CHARGES}`)
   private readonly hudFps = signal('60 FPS')
   private readonly dockElements = signal<ElementDef[]>([])
 
@@ -182,6 +211,11 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   private dbgTouchWorldMarker: Path2D | null = null
   private dbgTouchS2wMarker: Path2D | null = null
   private dbgBodyOverlays = new Map<number, { phys: Path2D; grab: Path2D }>()
+  private ventPath: Path2D | null = null
+  private orbitProgressPath: Path2D | null = null
+  private orbitTetherPath: Path2D | null = null
+  private slowProgressPath: Path2D | null = null
+  private overheatFramePath: Path2D | null = null
 
   onAttach(): void {
     this.shake = new CameraShakeController(0)
@@ -209,6 +243,60 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.dbgWallsPath.visible = false
     this.scene.add(this.dbgWallsPath)
 
+    const centerX = (this.bounds.left + this.bounds.right) * 0.5
+    const centerY = (this.bounds.top + this.bounds.bottom) * 0.5
+
+    // Pre-allocate vent bar, quest progress arcs, and overheat flash frame for zero per-frame allocations.
+    this.ventPath = Path2D.roundRect([this.bounds.width * 0.56, 22], 10, {
+      position: [centerX, innerBottom + 14],
+      fill: '#EF444424',
+      stroke: { width: 2, units: 'px', color: '#EF444499' },
+    })
+    this.ventPath.z = 3
+    this.ventPath.visible = false
+
+    this.orbitTetherPath = Path2D.line([[0, 0], [1, 0]], {
+      width: 1.8,
+      units: 'px',
+      color: '#38BDF888',
+      cap: 'round',
+    })
+    this.orbitTetherPath.z = 2
+    this.orbitTetherPath.visible = false
+
+    this.orbitProgressPath = Path2D.line(buildArcPoints(32, 0, Math.PI * 0.5), {
+      width: 3.5,
+      units: 'px',
+      color: '#38BDF8EE',
+      cap: 'round',
+    })
+    this.orbitProgressPath.z = 5
+    this.orbitProgressPath.visible = false
+
+    this.slowProgressPath = Path2D.line(buildArcPoints(32, 0, Math.PI * 0.5), {
+      width: 3.5,
+      units: 'px',
+      color: '#818CF8EE',
+      cap: 'round',
+    })
+    this.slowProgressPath.z = 5
+    this.slowProgressPath.visible = false
+
+    this.overheatFramePath = Path2D.roundRect([this.bounds.width, this.bounds.height], 24, {
+      position: [centerX, centerY],
+      stroke: { width: 4, units: 'px', color: '#F97316CC' },
+    })
+    this.overheatFramePath.z = 8
+    this.overheatFramePath.visible = false
+
+    this.scene.add(
+      this.ventPath,
+      this.orbitTetherPath,
+      this.orbitProgressPath,
+      this.slowProgressPath,
+      this.overheatFramePath,
+    )
+
     let savedJson: string | null = null
     try {
       savedJson = localStorage.getItem(STORAGE_KEYS.PROGRESS)
@@ -218,7 +306,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
 
     this.reactionEngine = createReactionEngine({
       seed: this.seed,
-      transport: null, // Offline Tier 1 + Tier 3 until live HTTPS backend is wired in Stage 30-48h
+      transport: this.transport ?? null,
     })
     this.progression = createProgressionEngine({
       seed: this.seed,
@@ -230,10 +318,12 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       bounds: this.bounds,
       getBodies: () => this.bodies,
       onVibrate: (style) => this.vibrate(style),
+      onDragRelease: (body, worldX, worldY) => this.handleDragRelease(body, worldX, worldY),
       onDebugTouch: (info) => this.handleDebugTouch(info),
     })
     this.input.attach()
 
+    this.setFeedCharges(REACTOR_FEED.MAX_CHARGES)
     this.refreshHudFromProgression()
     this.attachHud()
 
@@ -251,11 +341,30 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.collapse?.cleanup()
     this.input?.cancelAll()
     this.pendingImpactPlasmas = []
-    if (this.dbgWallsPath) {
-      this.scene.remove(this.dbgWallsPath)
-      this.dbgWallsPath.destroy()
-      this.dbgWallsPath = null
+    const cleanupNodes: Array<Path2D | null> = [
+      this.dbgWallsPath,
+      this.dbgTouchWorldMarker,
+      this.dbgTouchS2wMarker,
+      this.ventPath,
+      this.orbitProgressPath,
+      this.orbitTetherPath,
+      this.slowProgressPath,
+      this.overheatFramePath,
+    ]
+    for (const node of cleanupNodes) {
+      if (node) {
+        this.scene.remove(node)
+        node.destroy()
+      }
     }
+    this.dbgWallsPath = null
+    this.dbgTouchWorldMarker = null
+    this.dbgTouchS2wMarker = null
+    this.ventPath = null
+    this.orbitProgressPath = null
+    this.orbitTetherPath = null
+    this.slowProgressPath = null
+    this.overheatFramePath = null
   }
 
   private vibrate(style: 'tick' | 'light' | 'medium' | 'heavy' | 'success'): void {
@@ -285,30 +394,123 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     }
   }
 
-  private refreshHudFromProgression(): void {
+  private setFeedCharges(next: number): void {
+    const clamped = Math.max(0, Math.min(REACTOR_FEED.MAX_CHARGES, next))
+    this.feedCharges = clamped
+    this.hudFeedCharges.value = `⚡ ${clamped}/${REACTOR_FEED.MAX_CHARGES}`
+    if (clamped >= REACTOR_FEED.MAX_CHARGES) {
+      this.feedRechargeAccumMs = 0
+    }
+  }
+
+  private hideLiveVisualOverlays(): void {
+    this.overheatFlashRemainingMs = 0
+    this.ventHighlighted = false
+    if (this.ventPath) this.ventPath.visible = false
+    if (this.orbitTetherPath) this.orbitTetherPath.visible = false
+    if (this.orbitProgressPath) this.orbitProgressPath.visible = false
+    if (this.slowProgressPath) this.slowProgressPath.visible = false
+    if (this.overheatFramePath) this.overheatFramePath.visible = false
+  }
+
+  private refreshQuestCoach(nowMs = Date.now()): ReturnType<typeof getQuestCoachStep> | null {
     const snap = this.progression.getState()
-    const activeQuestProgress = snap.quests.find((q) => !q.completed)
-    if (activeQuestProgress) {
-      const def = this.seed.quests.find((q) => q.id === activeQuestProgress.id)
-      this.hudQuest.value = def ? `${def.title}: ${def.hint}` : 'Свободная песочница'
-    } else if (snap.resonance >= 100 && !snap.sandboxMode) {
-      this.hudQuest.value = 'РЕЗОНАНС 100% — Коллапс готов!'
-    } else {
-      this.hudQuest.value = 'Все квесты выполнены — песочница'
+    const uncompleted = snap.quests.filter((q) => !q.completed)
+    const flaskElements = this.bodies.filter((b) => !b.inPlasma).map((b) => b.element)
+
+    if (uncompleted.length > 0) {
+      const targetId =
+        this.selectedQuestId && uncompleted.some((q) => q.id === this.selectedQuestId)
+          ? this.selectedQuestId
+          : uncompleted[0].id
+      this.selectedQuestId = targetId
+
+      let maxOrbitSec = 0
+      let maxSlowSec = 0
+      let sparkActive = false
+      for (const b of this.bodies) {
+        if (b.inPlasma) continue
+        if (b.orbitDurationSec > maxOrbitSec) maxOrbitSec = b.orbitDurationSec
+        if (b.slowedDurationSec > maxSlowSec) maxSlowSec = b.slowedDurationSec
+        if (nowMs <= b.sparkBoostedUntilMs) sparkActive = true
+      }
+
+      const step = getQuestCoachStep(targetId, this.seed, snap, flaskElements, {
+        orbitSec: maxOrbitSec,
+        slowSec: maxSlowSec,
+        sparkActive,
+      })
+      const prefix = `${step.stepLabel}: `
+      const cleanHint =
+        step.hintText.indexOf(prefix) === 0
+          ? step.hintText.slice(prefix.length)
+          : step.hintText
+      this.hudQuestStep.value = step.stepLabel
+      this.hudQuest.value = `${step.title}: ${cleanHint}`
+      return step
     }
 
+    if (snap.resonance >= 100) {
+      this.hudQuestStep.value = '100%'
+      this.hudQuest.value = 'РЕЗОНАНС 100%! Нажми «КОЛЛАПС!» внизу!'
+      return null
+    }
+
+    if (this.selectedQuestId) {
+      const step = getQuestCoachStep(this.selectedQuestId, this.seed, snap, flaskElements)
+      this.hudQuestStep.value = step.stepLabel
+      this.hudQuest.value = `${step.title}: ${step.hintText}`
+      return step
+    }
+
+    this.hudQuestStep.value = '4/4 ✓'
+    this.hudQuest.value = 'Все квесты выполнены — куй Артефакты (7 шт.)!'
+    return null
+  }
+
+  private cycleQuestCoach(): void {
+    const snap = this.progression.getState()
+    const uncompleted = snap.quests.filter((q) => !q.completed)
+    const pool = uncompleted.length > 0 ? uncompleted : snap.quests
+    if (pool.length === 0) return
+
+    const activeId =
+      this.selectedQuestId && pool.some((q) => q.id === this.selectedQuestId)
+        ? this.selectedQuestId
+        : pool[0].id
+    const currentIdx = pool.findIndex((q) => q.id === activeId)
+    const nextQuest = pool[(currentIdx + 1) % pool.length]
+    this.selectedQuestId = nextQuest.id
+
+    const step = this.refreshQuestCoach(Date.now())
+    this.vibrate('tick')
+    if (step) {
+      const detail = step.recipeHint.length > 0 ? step.recipeHint : step.hintText
+      this.showBanner(`${step.title}: ${detail}`, 2600)
+    }
+  }
+
+  private refreshHudFromProgression(): void {
+    const snap = this.progression.getState()
     const totalDiscovered = snap.discoveredOrder.length
     const pct = Math.max(0, Math.min(100, Math.round(snap.resonance)))
     this.hudResonancePct.value = pct
     this.hudCollapseReady.value = pct >= 100 && !this.collapse.isActive()
     this.hudResonance.value = `Резонанс: ${pct}% | ${totalDiscovered} откр.`
 
-    const ordered: ElementDef[] = []
+    const curated: ElementDef[] = []
+    const isotopes: ElementDef[] = []
     for (const id of snap.discoveredOrder) {
       const el = snap.discoveredElements[id]
-      if (el) ordered.push(el)
+      if (!el) continue
+      if (isFallbackElement(el)) {
+        isotopes.push(el)
+      } else {
+        curated.push(el)
+      }
     }
-    this.dockElements.value = ordered
+    this.dockElements.value = [...curated, ...isotopes]
+    this.refreshQuestCoach(Date.now())
   }
 
   private startCollapseSequence(): void {
@@ -318,6 +520,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
 
     this.input.cancelAll()
     this.hitStop.reset()
+    this.hideLiveVisualOverlays()
     this.hudCollapseReady.value = false
 
     const activeEls = this.bodies.map((b) => b.element)
@@ -330,6 +533,105 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       onVibrate: (style) => this.vibrate(style),
       onBoomSfx: () => this.audio.playSfx('boom'),
     })
+  }
+
+  private findFreeSpawnPoint(radius: number): [number, number] {
+    const centerX = (this.bounds.left + this.bounds.right) * 0.5
+    const centerY = (this.bounds.top + this.bounds.bottom) * 0.5
+    const minX = this.bounds.left + this.bounds.innerSidePad + radius + 4
+    const maxX = this.bounds.right - this.bounds.innerSidePad - radius - 4
+    const minY = this.bounds.bottom + this.bounds.innerBottomPad + radius + 4
+    const maxY = this.bounds.top - this.bounds.innerTopPad - radius - 4
+
+    const activeBodies = this.bodies.filter((b) => !b.inPlasma)
+    const baseAngle = (this.nextInstanceId * 2.39996) % (Math.PI * 2)
+
+    const isClear = (px: number, py: number): { ok: boolean; minMargin: number } => {
+      let minMargin = Infinity
+      for (const other of activeBodies) {
+        const oPos = other.root.position
+        const required = radius + other.radius + 8
+        const margin = Math.hypot(px - oPos.x, py - oPos.y) - required
+        if (margin < minMargin) {
+          minMargin = margin
+        }
+      }
+      return { ok: minMargin >= 0, minMargin }
+    }
+
+    let bestX = centerX
+    let bestY = centerY
+    let bestMargin = -Infinity
+
+    const maxSpiralR = Math.hypot(maxX - minX, maxY - minY) * 0.55
+    for (let step = 0; step < 36; step++) {
+      const ringR = step === 0 ? 0 : 28 + step * 9
+      if (ringR > maxSpiralR) break
+      const angle = baseAngle + step * 2.39996
+      const candX = Math.max(minX, Math.min(maxX, centerX + Math.cos(angle) * ringR))
+      const candY = Math.max(minY, Math.min(maxY, centerY + Math.sin(angle) * ringR))
+      const check = isClear(candX, candY)
+      if (check.ok) {
+        return [candX, candY]
+      }
+      if (check.minMargin > bestMargin) {
+        bestMargin = check.minMargin
+        bestX = candX
+        bestY = candY
+      }
+    }
+
+    const cols = 5
+    const rows = 7
+    for (let r = 0; r < rows; r++) {
+      const py = minY + ((maxY - minY) * (r + 0.5)) / rows
+      for (let c = 0; c < cols; c++) {
+        const px = minX + ((maxX - minX) * (c + 0.5)) / cols
+        const check = isClear(px, py)
+        if (check.ok) {
+          return [px, py]
+        }
+        if (check.minMargin > bestMargin) {
+          bestMargin = check.minMargin
+          bestX = px
+          bestY = py
+        }
+      }
+    }
+
+    return [bestX, bestY]
+  }
+
+  private trySpawnFromUser(el: ElementDef): boolean {
+    if (this.collapse.isActive()) return false
+    if (this.feedCharges < 1) {
+      this.vibrate('tick')
+      this.showBanner('Инжектор заряжается — соедини 2 шара в колбе (+1 ⚡)!', 2200)
+      return false
+    }
+
+    this.setFeedCharges(this.feedCharges - 1)
+    const radius = clampElementRadius(el.radius)
+    const [sx, sy] = this.findFreeSpawnPoint(radius)
+    this.spawnElement(el, sx, sy, 0, 20)
+    this.vibrate('tick')
+    this.audio.playSfx('clink')
+    return true
+  }
+
+  private handleDragRelease(body: ColliderBody, worldX: number, worldY: number): boolean {
+    if (body.inPlasma) return false
+    const ventTriggerY = this.bounds.bottom + this.bounds.innerBottomPad + 44
+    if (worldY <= ventTriggerY) {
+      const pos = body.root.position
+      this.destroyBody(body)
+      this.spawnShockwave(worldX, pos.y, '#D946EF', body.radius, 2.6, 220)
+      this.setFeedCharges(this.feedCharges + REACTOR_FEED.VENT_REFUND)
+      this.vibrate('light')
+      this.showBanner('Элемент убран в шлюз (+1 ⚡)', 1600)
+      return true
+    }
+    return false
   }
 
   private spawnStarters(): void {
@@ -511,6 +813,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       this.handleBodyEnter(body, other, contact)
     })
 
+    this.refreshQuestCoach(Date.now())
     return body
   }
 
@@ -569,6 +872,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.clearGentlePairsFor(body.instanceId)
     this.scene.remove(body.root)
     body.root.destroy()
+    this.refreshQuestCoach(Date.now())
   }
 
   private clearGentlePairsFor(instanceId: number): void {
@@ -832,44 +1136,96 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       Math.sin(popAngle) * 75,
     )
     this.spawnShockwave(spawnX, spawnY, result.element.color_primary, 20, 2.8, 280)
+    this.setFeedCharges(this.feedCharges + REACTOR_FEED.SYNTHESIS_REFUND)
+
+    let completedQuestTitle: string | null = null
+    let hit100 = false
 
     if (plasma.condition === 'centrifuge') {
-      this.emitPhysicsEvent({
-        type: 'centrifuge_merged',
-        aId: aEl.id,
-        bId: bEl.id,
-        resultElementId: result.element.id,
-      })
+      const evRes = this.emitPhysicsEvent(
+        {
+          type: 'centrifuge_merged',
+          aId: aEl.id,
+          bId: bEl.id,
+          resultElementId: result.element.id,
+        },
+        true,
+      )
+      if (evRes.completedQuestTitle) completedQuestTitle = evRes.completedQuestTitle
+      if (evRes.hit100) hit100 = true
     }
 
     if (plasma.chainSparkSourceId) {
-      this.emitPhysicsEvent({
-        type: 'chain_impact',
-        sparkElementId: plasma.chainSparkSourceId,
-        resultElementId: result.element.id,
-      })
+      const evRes = this.emitPhysicsEvent(
+        {
+          type: 'chain_impact',
+          sparkElementId: plasma.chainSparkSourceId,
+          resultElementId: result.element.id,
+        },
+        true,
+      )
+      if (evRes.completedQuestTitle) completedQuestTitle = evRes.completedQuestTitle
+      if (evRes.hit100) hit100 = true
     }
+
+    const nowMs = Date.now()
+    let comboBonus = 0
+    if (
+      this.lastSynthCondition !== null &&
+      this.lastSynthCondition !== plasma.condition &&
+      nowMs <= this.modeComboUntilMs
+    ) {
+      this.modeComboStreak = Math.min(3, Math.max(2, this.modeComboStreak + 1))
+      this.modeComboUntilMs = nowMs + REACTOR_FEED.MODE_COMBO_WINDOW_MS
+      const comboRes = this.emitPhysicsEvent(
+        { type: 'mode_combo', streak: this.modeComboStreak },
+        true,
+      )
+      comboBonus = comboRes.resonanceDelta
+      if (comboRes.hit100) hit100 = true
+    } else {
+      this.modeComboStreak = 1
+      this.modeComboUntilMs = nowMs + REACTOR_FEED.MODE_COMBO_WINDOW_MS
+    }
+    this.lastSynthCondition = plasma.condition
 
     const update = this.progression.recordDiscovery(result, aEl, bEl)
     this.persistProgression()
     this.refreshHudFromProgression()
 
-    if (update.completedQuest) {
+    if (Math.round(update.snapshot.resonance) >= 100 && update.resonanceDelta > 0) {
+      hit100 = true
+    }
+
+    const behIcon = (BEHAVIOR_META[result.element.behavior] ?? BEHAVIOR_META.neutral).icon
+    const modeTag = CONDITION_LABELS_RU[plasma.condition] ?? plasma.condition
+    const comboTag = comboBonus > 0 ? ` • Комбо x${this.modeComboStreak} (+${comboBonus}%)` : ''
+
+    if (hit100) {
       this.vibrate('success')
       this.audio.playSfx('discover')
-      this.showBanner(`Квест выполнен: ${update.completedQuest.title}! (+${update.resonanceDelta}%)`, 3000)
+      this.showBanner('РЕЗОНАНС 100%! Нажми «КОЛЛАПС!» чтобы выковать Артефакт!', 3400)
+    } else if (completedQuestTitle) {
+      this.vibrate('success')
+      this.audio.playSfx('discover')
+      this.showBanner(
+        `Квест выполнен: ${completedQuestTitle}! (${behIcon} ${result.element.name})`,
+        3000,
+      )
     } else if (update.isNewElement) {
       this.vibrate('success')
       this.audio.playSfx('discover')
-      this.showBanner(`Открыт элемент: ${result.element.name} (${result.element.code})`, 2600)
+      this.showBanner(
+        `Открыт: ${behIcon} ${result.element.name} (${result.element.code}) [${modeTag}]${comboTag}`,
+        2600,
+      )
     } else {
       this.vibrate('medium')
       this.audio.playSfx('clink')
-      this.showBanner(`Синтез: ${result.element.name}`, 1400)
-    }
-
-    if (update.readyForCollapse && !update.snapshot.collapsedOnce) {
-      this.startCollapseSequence()
+      this.showBanner(
+        `Синтез: ${behIcon} ${result.element.name} [${modeTag}]${comboTag}`,
+        1600,
+      )
     }
   }
 
@@ -1118,6 +1474,10 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   private triggerOverheatShake(): void {
     this.shake.trigger(11, 0.3)
     this.vibrate('medium')
+    this.overheatFlashRemainingMs = 500
+    if (this.overheatFramePath) {
+      this.overheatFramePath.visible = true
+    }
     for (let i = 0; i < this.bodies.length; i++) {
       const body = this.bodies[i]
       if (body.inPlasma || body.isDragging) continue
@@ -1138,6 +1498,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.hitStop.reset()
     this.input.cancelAll()
     this.pendingImpactPlasmas = []
+    this.hideLiveVisualOverlays()
 
     // Destroy active plasmas
     for (const p of this.plasmas) {
@@ -1162,6 +1523,11 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.vortex.cooldownRemainingMs = 0
     this.hudVortexLabel.value = 'Вихрь'
 
+    this.lastSynthCondition = null
+    this.modeComboStreak = 0
+    this.modeComboUntilMs = 0
+    this.setFeedCharges(REACTOR_FEED.MAX_CHARGES)
+
     this.motion.recenter()
     this.progression.resetFlaskOnly()
     this.spawnStarters()
@@ -1170,19 +1536,32 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.showBanner('Колба сброшена (Кодекс сохранён)', 1800)
   }
 
-  private emitPhysicsEvent(event: PhysicsEvent): void {
+  private emitPhysicsEvent(
+    event: PhysicsEvent,
+    suppressBanner = false,
+  ): { resonanceDelta: number; completedQuestTitle: string | null; hit100: boolean } {
     const update = this.progression.recordPhysicsEvent(event)
+    let hit100 = false
     if (update.resonanceDelta > 0 || update.completedQuest) {
       this.persistProgression()
       this.refreshHudFromProgression()
-      if (update.completedQuest) {
-        this.vibrate('success')
-        this.audio.playSfx('discover')
-        this.showBanner(`Квест выполнен: ${update.completedQuest.title}!`, 3000)
+      hit100 = Math.round(update.snapshot.resonance) >= 100 && update.resonanceDelta > 0
+      if (!suppressBanner) {
+        if (hit100) {
+          this.vibrate('success')
+          this.audio.playSfx('discover')
+          this.showBanner('РЕЗОНАНС 100%! Нажми «КОЛЛАПС!» чтобы выковать Артефакт!', 3400)
+        } else if (update.completedQuest) {
+          this.vibrate('success')
+          this.audio.playSfx('discover')
+          this.showBanner(`Квест выполнен: ${update.completedQuest.title}!`, 3000)
+        }
       }
-      if (update.readyForCollapse && !update.snapshot.collapsedOnce) {
-        this.startCollapseSequence()
-      }
+    }
+    return {
+      resonanceDelta: update.resonanceDelta,
+      completedQuestTitle: update.completedQuest ? update.completedQuest.title : null,
+      hit100,
     }
   }
 
@@ -1332,8 +1711,13 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   }
 
   private attachHud(): void {
-    this.codexModal = createCodexModal(this.seed)
+    this.codexModal = createCodexModal(this.seed, {
+      onSpawnElement: (el) => this.trySpawnFromUser(el),
+    })
     this.collapseModal = createCollapseModal({
+      totalArtifacts: Array.isArray(this.seed.super_artifacts)
+        ? this.seed.super_artifacts.length
+        : 7,
       onShare: (result) => {
         void shareCollapseCard(result)
       },
@@ -1341,18 +1725,52 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         this.progression.markSandboxMode()
         this.persistProgression()
         this.resetChamber()
-        this.showBanner('Свободная песочница открыта!', 2200)
+        this.showBanner('Охота за артефактами продолжается! Собери все 7!', 2400)
       },
     })
 
-    // Top bar: active quest + visual Resonance bar (0..100%) + Codex & Sound buttons
+    // Top bar: clickable dynamic Quest Coach + Resonance bar (0..100%) + Codex & Sound (+ Debug HUD)
+    const questStepBadge = UIText(() => this.hudQuestStep.value)
+      .named('hud_quest_step')
+      .style({
+        fontSize: 10.5,
+        color: '#0F172A',
+        fontWeight: 'bold',
+        backgroundColor: '#38BDF8',
+        paddingHorizontal: 6,
+        paddingVertical: 2,
+        borderRadius: 6,
+        flexShrink: 0,
+      })
+
     const questText = UIText(() => this.hudQuest.value)
       .named('hud_quest')
       .style({
-        fontSize: 12,
+        fontSize: 11.5,
         color: '#F8FAFC',
         fontWeight: 'bold',
+        flexGrow: 1,
+        flexShrink: 1,
+        minWidth: 0,
+        textWrap: 'wrap',
       })
+
+    const questCycleBtn = UIButton(
+      UIRow(questStepBadge, questText).style({
+        gap: 6,
+        alignItems: 'center',
+        flexGrow: 1,
+      }),
+    )
+      .named('btn_quest_cycle')
+      .style({
+        backgroundColor: 'transparent',
+        padding: 0,
+        borderWidth: 0,
+        justifyContent: 'flex-start',
+        $pressed: { opacity: 0.72 },
+      })
+      .onClick(() => this.cycleQuestCoach())
 
     const resonanceFill = UIBox().style({
       height: 6,
@@ -1380,7 +1798,10 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       })
       .onClick(() => {
         this.input.cancelAll()
-        this.codexModal.open(this.progression.getState())
+        this.codexModal.open(
+          this.progression.getState(),
+          this.bodies.filter((b) => !b.inPlasma).map((b) => b.element),
+        )
       })
 
     const soundBtn = UIButton(
@@ -1415,21 +1836,30 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     const statusRow = UIRow(
       UIText(() => this.hudResonance.value)
         .named('hud_resonance')
-        .style({ fontSize: 11, color: '#38BDF8' }),
-      UIText(() => this.hudFps.value)
-        .named('hud_fps')
-        .style({ fontSize: 11, color: '#94A3B8' }),
+        .style({
+          fontSize: 11,
+          color: '#38BDF8',
+          flexGrow: 1,
+          flexShrink: 1,
+          minWidth: 0,
+        }),
+      SHOW_DEBUG_HUD
+        ? UIText(() => this.hudFps.value)
+            .named('hud_fps')
+            .style({ fontSize: 11, color: '#94A3B8', flexShrink: 0 })
+        : null,
       codexBtn,
       soundBtn,
-      dbgBtn,
+      SHOW_DEBUG_HUD ? dbgBtn : null,
     ).style({ gap: 6, alignItems: 'center' })
 
     const topPanel = UIWidget(
-      UIColumn(questText, resonanceTrack, statusRow).style({
+      UIColumn(questCycleBtn, resonanceTrack, statusRow).style({
         gap: 6,
         backgroundColor: '#0F172AE0',
         padding: 10,
         borderRadius: 12,
+        alignItems: 'stretch',
       }),
     ).style({
       left: 16,
@@ -1447,20 +1877,27 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
           backgroundColor: '#0F172ACC',
           padding: 6,
           borderRadius: 8,
+          textWrap: 'wrap',
         }),
     ).style({
       left: 24,
       right: 24,
-      top: 124,
+      top: 134,
       opacity: () => (this.hudBanner.value.length > 0 ? 1 : 0),
     })
 
-    // Bottom bar: quick spawn buttons for discovered elements + Vortex + Reset + Collapse trigger
+    // Bottom bar: quick spawn buttons with behavior icons + Feed charges + Vortex + Reset + Collapse
     const spawnDock = UIScrollable(
       UIRow(() =>
-        this.dockElements.value.map((el) =>
-          UIButton(
+        this.dockElements.value.map((el) => {
+          const meta = BEHAVIOR_META[el.behavior] ?? BEHAVIOR_META.neutral
+          const isIsotope = isFallbackElement(el)
+          return UIButton(
             UIRow(
+              UIText(meta.icon).style({
+                fontSize: 11,
+                color: meta.accentColor,
+              }),
               UIText(el.code).style({
                 fontSize: 11,
                 fontWeight: 'bold',
@@ -1470,35 +1907,43 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
                 fontSize: 11,
                 color: '#FFFFFF',
               }),
-            ).style({ gap: 4 }),
+            ).style({ gap: 4, alignItems: 'center' }),
           )
             .named(`dock_${el.id}`)
             .style({
-              backgroundColor: '#1E293BE6',
+              backgroundColor: isIsotope ? '#172033E6' : '#1E293BE6',
               padding: 8,
               borderRadius: 10,
               borderWidth: 1,
-              borderColor: el.color_primary,
+              borderColor: isIsotope ? '#475569' : el.color_primary,
             })
             .onClick(() => {
-              const cx = (this.bounds.left + this.bounds.right) * 0.5
-              const cy = (this.bounds.top + this.bounds.bottom) * 0.5
-              const jitterX = ((this.nextInstanceId * 29) % 80) - 40
-              const jitterY = ((this.nextInstanceId * 19) % 60) - 30
-              this.spawnElement(el, cx + jitterX, cy + jitterY, 0, 20)
-              this.vibrate('tick')
-              this.audio.playSfx('clink')
-            }),
-        ),
+              this.trySpawnFromUser(el)
+            })
+        }),
       ).style({ gap: 6 }),
     ).style({
       scrollDirection: 'horizontal',
       height: 38,
     })
 
+    const feedChargesBadge = UIText(() => this.hudFeedCharges.value)
+      .named('hud_feed_charges')
+      .style({
+        fontSize: 12,
+        fontWeight: 'bold',
+        color: '#FACC15',
+        backgroundColor: '#0F172AE0',
+        paddingHorizontal: 10,
+        paddingVertical: 9,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: '#334155',
+      })
+
     const vortexBtn = UIButton(
       UIText(() => this.hudVortexLabel.value).style({
-        fontSize: 13,
+        fontSize: 12,
         color: '#FFFFFF',
         fontWeight: 'bold',
       }),
@@ -1506,28 +1951,28 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       .named('btn_vortex')
       .style({
         backgroundColor: '#7C3AED',
-        padding: 10,
+        padding: 9,
         borderRadius: 10,
       })
       .onClick(() => this.triggerVortexBurst())
 
     const resetBtn = UIButton(
       UIText('Сброс').style({
-        fontSize: 13,
+        fontSize: 12,
         color: '#FFFFFF',
       }),
     )
       .named('btn_reset')
       .style({
         backgroundColor: '#334155',
-        padding: 10,
+        padding: 9,
         borderRadius: 10,
       })
       .onClick(() => this.resetChamber())
 
     const collapseBtn = UIButton(
       UIText('КОЛЛАПС!').style({
-        fontSize: 13,
+        fontSize: 12,
         color: '#0F172A',
         fontWeight: 'bold',
       }),
@@ -1535,7 +1980,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       .named('btn_collapse')
       .style({
         backgroundColor: '#FACC15',
-        padding: 10,
+        padding: 9,
         borderRadius: 10,
         opacity: () => (this.hudCollapseReady.value ? 1 : 0),
       })
@@ -1544,7 +1989,10 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     const bottomBar = UIWidget(
       UIColumn(
         spawnDock,
-        UIRow(vortexBtn, resetBtn, collapseBtn).style({ gap: 10 }),
+        UIRow(feedChargesBadge, vortexBtn, resetBtn, collapseBtn).style({
+          gap: 8,
+          alignItems: 'center',
+        }),
       ).style({ gap: 8 }),
     ).style({
       left: 16,
@@ -1646,17 +2094,37 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
 
     const nowMs = Date.now()
     const safeDt = Math.min(0.05, Math.max(0.001, dt))
+    const dtMs = safeDt * 1000
 
     // 2. Post-step gentle synthesis charging & active plasma animation
     this.updateGentlePairs(safeDt, nowMs)
     this.updatePlasmas(safeDt)
 
-    // 3. Emergency tunnel rescue + visual rotation (labels stay upright)
+    // 2.5 Recharge Reactor Feed charges (1 charge per 1600ms)
+    if (this.feedCharges < REACTOR_FEED.MAX_CHARGES) {
+      this.feedRechargeAccumMs += dtMs
+      while (
+        this.feedRechargeAccumMs >= REACTOR_FEED.RECHARGE_MS &&
+        this.feedCharges < REACTOR_FEED.MAX_CHARGES
+      ) {
+        this.feedRechargeAccumMs -= REACTOR_FEED.RECHARGE_MS
+        this.setFeedCharges(this.feedCharges + 1)
+      }
+    } else {
+      this.feedRechargeAccumMs = 0
+    }
+
+    // 3. Emergency tunnel rescue + visual rotation (labels stay upright) + spark glow pulse
     for (const body of this.bodies) {
       if (body.inPlasma) continue
       clampBodyToChamber(body.root, body.radius, this.bounds)
       body.visualSpinDeg = (body.visualSpinDeg + body.spinRateDegPerSec * safeDt) % 360
       body.shapeSprite.rotation = body.visualSpinDeg
+
+      const targetGlowOpacity = nowMs <= body.sparkBoostedUntilMs ? 0.85 : 0.46
+      if (body.glowSprite.opacity !== targetGlowOpacity) {
+        body.glowSprite.opacity = targetGlowOpacity
+      }
 
       // Subtle rotation on aura arcs
       if (
@@ -1668,12 +2136,59 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       }
     }
 
+    // 3.5 Vent zone bar visibility while dragging + overheat flash timer
+    if (this.ventPath) {
+      const hasDrag = this.input.hasActiveDrag()
+      if (this.ventPath.visible !== hasDrag) {
+        this.ventPath.visible = hasDrag
+      }
+      if (hasDrag) {
+        const ventHoverY = this.bounds.bottom + this.bounds.innerBottomPad + 56
+        const nearVent = this.input
+          .getDraggedBodies()
+          .some((b) => b.root.position.y <= ventHoverY)
+        if (nearVent !== this.ventHighlighted) {
+          this.ventHighlighted = nearVent
+          this.ventPath.stroke = {
+            width: nearVent ? 3 : 2,
+            units: 'px',
+            color: nearVent ? '#F87171FF' : '#EF444499',
+          }
+          this.ventPath.fill = nearVent ? '#EF444455' : '#EF444424'
+        }
+      } else if (this.ventHighlighted) {
+        this.ventHighlighted = false
+        this.ventPath.stroke = { width: 2, units: 'px', color: '#EF444499' }
+        this.ventPath.fill = '#EF444424'
+      }
+    }
+
+    if (this.overheatFlashRemainingMs > 0) {
+      this.overheatFlashRemainingMs = Math.max(0, this.overheatFlashRemainingMs - dtMs)
+      if (this.overheatFramePath) {
+        this.overheatFramePath.visible = this.overheatFlashRemainingMs > 0
+      }
+    }
+
+    // 3.6 Live quest progress arcs (~20 Hz) & live Quest Coach HUD (~4 Hz)
+    this.liveVisualAccumMs += dtMs
+    if (this.liveVisualAccumMs >= 50) {
+      this.liveVisualAccumMs = 0
+      this.updateLiveQuestVisuals()
+    }
+
+    this.questRefreshAccumMs += dtMs
+    if (this.questRefreshAccumMs >= 250) {
+      this.questRefreshAccumMs = 0
+      this.refreshQuestCoach(nowMs)
+    }
+
     // 4. Transient VFX, Camera2D shake, banner timer & FPS HUD
     this.updateEffects(safeDt)
     this.shake.update(this.scene.camera, safeDt)
 
     if (this.bannerRemainingMs > 0) {
-      this.bannerRemainingMs -= safeDt * 1000
+      this.bannerRemainingMs -= dtMs
       if (this.bannerRemainingMs <= 0) {
         this.hudBanner.value = ''
       }
@@ -1686,6 +2201,81 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       this.fpsFrames = 0
       this.fpsAccumSec = 0
       this.hudFps.value = `${this.currentFps} FPS`
+    }
+  }
+
+  private updateLiveQuestVisuals(): void {
+    let bestOrbit: ColliderBody | null = null
+    let bestSlow: ColliderBody | null = null
+
+    for (const body of this.bodies) {
+      if (body.inPlasma) continue
+      if (
+        body.element.behavior === 'orbit' &&
+        body.orbitAnchorId !== null &&
+        body.orbitDurationSec > 0.03 &&
+        (!bestOrbit || body.orbitDurationSec > bestOrbit.orbitDurationSec)
+      ) {
+        bestOrbit = body
+      }
+      if (
+        body.element.behavior === 'unstable' &&
+        body.slowedDurationSec > 0.03 &&
+        (!bestSlow || body.slowedDurationSec > bestSlow.slowedDurationSec)
+      ) {
+        bestSlow = body
+      }
+    }
+
+    const anchor =
+      bestOrbit && bestOrbit.orbitAnchorId !== null
+        ? this.bodies.find((b) => !b.inPlasma && b.instanceId === bestOrbit.orbitAnchorId)
+        : undefined
+
+    if (bestOrbit && anchor && this.orbitTetherPath && this.orbitProgressPath) {
+      const aPos = anchor.root.position
+      const bPos = bestOrbit.root.position
+      this.orbitTetherPath.visible = true
+      this.orbitTetherPath.points = [
+        [aPos.x, aPos.y],
+        [bPos.x, bPos.y],
+      ]
+
+      const progress = Math.min(
+        1,
+        bestOrbit.orbitDurationSec / RESONANCE_RULES.ORBIT_SUSTAINED_MIN_SEC,
+      )
+      const sweep = Math.max(0.18, progress * Math.PI * 2)
+      this.orbitProgressPath.visible = true
+      this.orbitProgressPath.position = [bPos.x, bPos.y]
+      this.orbitProgressPath.points = buildArcPoints(
+        bestOrbit.radius + 11,
+        Math.PI * 0.5,
+        Math.PI * 0.5 - sweep,
+        ARC_SEGMENTS,
+      )
+    } else {
+      if (this.orbitTetherPath) this.orbitTetherPath.visible = false
+      if (this.orbitProgressPath) this.orbitProgressPath.visible = false
+    }
+
+    if (bestSlow && this.slowProgressPath) {
+      const sPos = bestSlow.root.position
+      const progress = Math.min(
+        1,
+        bestSlow.slowedDurationSec / RESONANCE_RULES.UNSTABLE_SLOWED_MIN_SEC,
+      )
+      const sweep = Math.max(0.18, progress * Math.PI * 2)
+      this.slowProgressPath.visible = true
+      this.slowProgressPath.position = [sPos.x, sPos.y]
+      this.slowProgressPath.points = buildArcPoints(
+        bestSlow.radius + 12,
+        Math.PI * 0.5,
+        Math.PI * 0.5 - sweep,
+        ARC_SEGMENTS,
+      )
+    } else if (this.slowProgressPath) {
+      this.slowProgressPath.visible = false
     }
   }
 }

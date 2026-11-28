@@ -1,7 +1,12 @@
 // Pocket Collider — Entry Point (Participant A: LeCodes Runtime).
 // Note: All LeCodes SDK APIs are import-free globals. No top-level await.
 
-import { PHYSICS_CONSTANTS } from './src/domain/constants'
+import {
+  createLeCodesTransport,
+  generateClientId,
+  PHYSICS_CONSTANTS,
+  STORAGE_KEYS,
+} from './src/domain/index'
 import type { SeedGraphData } from './src/domain/types'
 import { AudioManager } from './src/runtime/audio'
 import { computeChamberBounds, createChamberWalls } from './src/runtime/chamber'
@@ -9,7 +14,26 @@ import { ColliderGameSystem } from './src/runtime/colliderGame'
 import { MotionController } from './src/runtime/motion'
 import type { FontSet, SpriteAtlas } from './src/runtime/types'
 
+const BACKEND_API_URL: string | null = null
 const interFamily = font('inter')
+
+function loadOrCreateClientId(): string {
+  try {
+    const existing = localStorage.getItem(STORAGE_KEYS.CLIENT_ID)
+    if (existing && existing.trim().length > 0) {
+      return existing
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  const created = generateClientId()
+  try {
+    localStorage.setItem(STORAGE_KEYS.CLIENT_ID, created)
+  } catch {
+    // Ignore storage write errors
+  }
+  return created
+}
 
 async function preloadAtlas(): Promise<SpriteAtlas> {
   const [orb, hex, crystal, ring, star, core, wave, glow, bgChamber] = await Promise.all([
@@ -74,19 +98,52 @@ async function main(): Promise<void> {
 
   createChamberWalls(scene, bounds)
 
+  const clientId = loadOrCreateClientId()
+  const transport = BACKEND_API_URL
+    ? createLeCodesTransport({ baseUrl: BACKEND_API_URL, clientId })
+    : null
+
   const motion = new MotionController()
-  await motion.start()
+  await motion.start().catch(() => false)
 
   const audio = new AudioManager()
-  audio.startAmbient()
+  let sceneOpened = false
+
+  // Start ambient audio and mark sceneOpened strictly inside scene.onOpen to avoid early onPause SIGSEGV race.
+  scene.onOpen(() => {
+    sceneOpened = true
+    try {
+      audio.startAmbient()
+    } catch {
+      // Ignore audio startup failures on headless/paused hosts
+    }
+  })
 
   app.addEventListener('pause', () => {
-    motion.stop()
-    audio.onAppPause()
+    if (!sceneOpened) return
+    try {
+      motion.stop()
+    } catch {
+      // Guard native motion pause race on Android
+    }
+    try {
+      audio.onAppPause()
+    } catch {
+      // Guard native audio pause race on Android
+    }
   })
   app.addEventListener('resume', () => {
-    void motion.start()
-    audio.onAppResume()
+    if (!sceneOpened) return
+    try {
+      void motion.start().catch(() => false)
+    } catch {
+      // Ignore motion restart failures
+    }
+    try {
+      audio.onAppResume()
+    } catch {
+      // Ignore audio resume failures
+    }
   })
 
   scene.system(ColliderGameSystem, {
@@ -96,6 +153,7 @@ async function main(): Promise<void> {
     bounds,
     motion,
     audio,
+    transport,
   })
 
   scene.open()

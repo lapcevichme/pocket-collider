@@ -94,6 +94,21 @@ export const RESONANCE_RULES = {
   DISCOVERY_NEW_DELTA: 10,
   DISCOVERY_FIRST_BONUS_DELTA: 5,
   DISCOVERY_REPEAT_DELTA: 2,
+  DISCOVERY_FALLBACK_DELTA: 2,
+  DISCOVERY_FALLBACK_REPEAT_DELTA: 1,
+
+  // Mode diversity combo rewards
+  MODE_COMBO_DELTA: 3,
+  MODE_COMBO_STREAK3_DELTA: 5,
+  MODE_COMBO_COOLDOWN_MS: 1500,
+} as const
+
+export const REACTOR_FEED = {
+  MAX_CHARGES: 4,
+  RECHARGE_MS: 1600,
+  SYNTHESIS_REFUND: 1,
+  VENT_REFUND: 1,
+  MODE_COMBO_WINDOW_MS: 12000,
 } as const
 
 // Reference asset paths relative to app/ root (Section 6 of docs/CONTRACTS.md).
