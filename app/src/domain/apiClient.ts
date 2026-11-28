@@ -59,8 +59,11 @@ export function createLeCodesTransport(config: {
   async function fetchReact(request: ReactApiRequest): Promise<ReactApiResponse | null> {
     const host = globalThis as unknown as LeCodesHostGlobals
     if (typeof host.fetch !== 'function') {
+      console.log('[API] fetch unavailable on host')
       return null
     }
+
+    console.log(`[API] POST ${endpoint} ${request.a}+${request.b}:${request.condition}`)
 
     let timerId: unknown = undefined
 
@@ -76,23 +79,30 @@ export function createLeCodesTransport(config: {
         })
 
         if (!res || res.status !== 200) {
+          console.log(`[API] non-200 status=${res ? res.status : 'null'}`)
           return null
         }
 
         // LeCodes FetchResponse.json() is synchronous (must not be awaited).
         const data = res.json<ReactApiResponse>()
         if (!data || typeof data !== 'object' || !data.element || typeof data.key !== 'string') {
+          console.log('[API] invalid payload')
           return null
         }
+        console.log(`[API] OK source=${data.source} element=${data.element.id} cached=${data.cached}`)
         return data
-      } catch {
+      } catch (err) {
+        console.log(`[API] error: ${String(err)}`)
         return null
       }
     }
 
     const timeoutPromise = new Promise<null>((resolve) => {
       if (typeof host.setTimeout === 'function') {
-        timerId = host.setTimeout(() => resolve(null), timeoutMs)
+        timerId = host.setTimeout(() => {
+          console.log(`[API] timeout after ${timeoutMs}ms`)
+          resolve(null)
+        }, timeoutMs)
       }
     })
 
