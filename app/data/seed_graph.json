@@ -1,0 +1,421 @@
+{
+  "version": 1,
+  "starters": [
+    "hydrogen",
+    "carbon",
+    "fire",
+    "water"
+  ],
+  "elements": {
+    "hydrogen": {
+      "id": "hydrogen",
+      "name": "Водород",
+      "code": "H",
+      "shape": "orb",
+      "color_primary": "#60A5FA",
+      "color_secondary": "#DBEAFE",
+      "behavior": "neutral",
+      "mass": 0.4,
+      "gravity_scale": -0.35,
+      "radius": 20,
+      "flavor": "Самый лёгкий газ во Вселенной."
+    },
+    "carbon": {
+      "id": "carbon",
+      "name": "Уголь",
+      "code": "C",
+      "shape": "hex",
+      "color_primary": "#64748B",
+      "color_secondary": "#CBD5E1",
+      "behavior": "neutral",
+      "mass": 1.8,
+      "gravity_scale": 1.1,
+      "radius": 22,
+      "flavor": "Твёрдая основа для графита и алмазов."
+    },
+    "fire": {
+      "id": "fire",
+      "name": "Огонь",
+      "code": "Ig",
+      "shape": "star",
+      "color_primary": "#F97316",
+      "color_secondary": "#FED7AA",
+      "behavior": "neutral",
+      "mass": 0.5,
+      "gravity_scale": -0.2,
+      "radius": 21,
+      "flavor": "Сгусток жара, готовый к любой реакции."
+    },
+    "water": {
+      "id": "water",
+      "name": "Вода",
+      "code": "Aq",
+      "shape": "wave",
+      "color_primary": "#0EA5E9",
+      "color_secondary": "#BAE6FD",
+      "behavior": "neutral",
+      "mass": 1.2,
+      "gravity_scale": 0.85,
+      "radius": 22,
+      "flavor": "Текучая среда для смелых экспериментов."
+    },
+    "steam": {
+      "id": "steam",
+      "name": "Пар",
+      "code": "St",
+      "shape": "wave",
+      "color_primary": "#94A3B8",
+      "color_secondary": "#F8FAFC",
+      "behavior": "neutral",
+      "mass": 0.35,
+      "gravity_scale": -0.45,
+      "radius": 20,
+      "flavor": "Горячее облако, устремлённое вверх."
+    },
+    "graphite": {
+      "id": "graphite",
+      "name": "Графит",
+      "code": "Gr",
+      "shape": "hex",
+      "color_primary": "#475569",
+      "color_secondary": "#E2E8F0",
+      "behavior": "neutral",
+      "mass": 2.1,
+      "gravity_scale": 1.15,
+      "radius": 23,
+      "flavor": "Слоистый углерод с металлическим блеском."
+    },
+    "diamond": {
+      "id": "diamond",
+      "name": "Алмаз",
+      "code": "Dm",
+      "shape": "crystal",
+      "color_primary": "#38BDF8",
+      "color_secondary": "#E0F2FE",
+      "behavior": "neutral",
+      "mass": 3.2,
+      "gravity_scale": 1.3,
+      "radius": 24,
+      "flavor": "Углерод, переживший экстремальное давление."
+    },
+    "lava": {
+      "id": "lava",
+      "name": "Лава",
+      "code": "Lv",
+      "shape": "core",
+      "color_primary": "#EA580C",
+      "color_secondary": "#FEF08A",
+      "behavior": "unstable",
+      "mass": 2.5,
+      "gravity_scale": 1.2,
+      "radius": 26,
+      "flavor": "Кипящий расплав на грани детонации."
+    },
+    "nitro": {
+      "id": "nitro",
+      "name": "Нитроглицерин",
+      "code": "Nt",
+      "shape": "hex",
+      "color_primary": "#EF4444",
+      "color_secondary": "#FEE2E2",
+      "behavior": "unstable",
+      "mass": 1.6,
+      "gravity_scale": 1.0,
+      "radius": 22,
+      "flavor": "Взрывается от одного косого взгляда."
+    },
+    "plasma": {
+      "id": "plasma",
+      "name": "Плазма",
+      "code": "Pl",
+      "shape": "orb",
+      "color_primary": "#E879F9",
+      "color_secondary": "#FAE8FF",
+      "behavior": "chain_spark",
+      "mass": 0.8,
+      "gravity_scale": 0.0,
+      "radius": 23,
+      "flavor": "Ионизированный сгусток чистой энергии."
+    },
+    "lightning": {
+      "id": "lightning",
+      "name": "Молния",
+      "code": "Ln",
+      "shape": "star",
+      "color_primary": "#FACC15",
+      "color_secondary": "#FEF9C3",
+      "behavior": "chain_spark",
+      "mass": 0.6,
+      "gravity_scale": -0.1,
+      "radius": 21,
+      "flavor": "Разряд, перескакивающий по всей колбе."
+    },
+    "electron": {
+      "id": "electron",
+      "name": "Электрон",
+      "code": "El",
+      "shape": "orb",
+      "color_primary": "#2DD4BF",
+      "color_secondary": "#CCFBF1",
+      "behavior": "orbit",
+      "mass": 0.45,
+      "gravity_scale": 0.0,
+      "radius": 19,
+      "flavor": "Неутомимый спутник тяжёлых ядер."
+    },
+    "satellite": {
+      "id": "satellite",
+      "name": "Спутник",
+      "code": "Mn",
+      "shape": "ring",
+      "color_primary": "#A78BFA",
+      "color_secondary": "#EDE9FE",
+      "behavior": "orbit",
+      "mass": 1.1,
+      "gravity_scale": 0.2,
+      "radius": 22,
+      "flavor": "Держит ровную орбиту вокруг центров массы."
+    },
+    "gravity_core": {
+      "id": "gravity_core",
+      "name": "Грави-ядро",
+      "code": "Gv",
+      "shape": "core",
+      "color_primary": "#7C3AED",
+      "color_secondary": "#DDD6FE",
+      "behavior": "gravity_well",
+      "mass": 3.6,
+      "gravity_scale": 0.5,
+      "radius": 30,
+      "flavor": "Сверхплотный центр притяжения материи."
+    },
+    "black_hole": {
+      "id": "black_hole",
+      "name": "Чёрная дыра",
+      "code": "Bh",
+      "shape": "core",
+      "color_primary": "#6D28D9",
+      "color_secondary": "#C4B5FD",
+      "behavior": "gravity_well",
+      "mass": 4.0,
+      "gravity_scale": 0.2,
+      "radius": 32,
+      "flavor": "Горизонт событий прямо в твоей ладони."
+    },
+    "chrono_crystal": {
+      "id": "chrono_crystal",
+      "name": "Хронокристалл",
+      "code": "Xc",
+      "shape": "crystal",
+      "color_primary": "#818CF8",
+      "color_secondary": "#E0E7FF",
+      "behavior": "time_slow",
+      "mass": 2.2,
+      "gravity_scale": 0.6,
+      "radius": 25,
+      "flavor": "Вязкий купол, замедляющий сам распад."
+    },
+    "cryo_ether": {
+      "id": "cryo_ether",
+      "name": "Криоэфир",
+      "code": "Ce",
+      "shape": "wave",
+      "color_primary": "#06B6D4",
+      "color_secondary": "#CFFAFE",
+      "behavior": "time_slow",
+      "mass": 0.9,
+      "gravity_scale": 0.1,
+      "radius": 24,
+      "flavor": "Холодное поле, гасящее лишнюю скорость."
+    },
+    "magnet": {
+      "id": "magnet",
+      "name": "Магнит",
+      "code": "Mg",
+      "shape": "ring",
+      "color_primary": "#FB7185",
+      "color_secondary": "#FFE4E6",
+      "behavior": "repel",
+      "mass": 2.4,
+      "gravity_scale": 1.0,
+      "radius": 24,
+      "flavor": "Держит соседние частицы на дистанции."
+    },
+    "antimatter": {
+      "id": "antimatter",
+      "name": "Антиматерия",
+      "code": "Am",
+      "shape": "star",
+      "color_primary": "#F43F5E",
+      "color_secondary": "#FFE4E6",
+      "behavior": "repel",
+      "mass": 0.7,
+      "gravity_scale": -0.3,
+      "radius": 22,
+      "flavor": "Отталкивает обычную материю силой поля."
+    },
+    "supernova": {
+      "id": "supernova",
+      "name": "Сверхновая",
+      "code": "Sn",
+      "shape": "star",
+      "color_primary": "#F59E0B",
+      "color_secondary": "#FEF3C7",
+      "behavior": "unstable",
+      "mass": 3.5,
+      "gravity_scale": 0.0,
+      "radius": 34,
+      "flavor": "Ослепительная вспышка в финале жизни звезды."
+    }
+  },
+  "synonyms": {
+    "водяной пар": "пар",
+    "магма": "лава",
+    "огонек": "огонь",
+    "пламя": "огонь",
+    "лед": "лед",
+    "углерод": "уголь",
+    "бриллиант": "алмаз",
+    "гроза": "молния",
+    "разряд": "молния",
+    "гравитация": "грави-ядро",
+    "сингулярность": "черная дыра",
+    "антивещество": "антиматерия",
+    "нитро": "нитроглицерин"
+  },
+  "recipes": {
+    "уголь+уголь:gentle": "graphite",
+    "уголь+уголь:impact": "diamond",
+    "уголь+уголь:centrifuge": "gravity_core",
+    "водород+водород:centrifuge": "gravity_core",
+    "водород+водород:impact": "plasma",
+    "вода+вода:centrifuge": "cryo_ether",
+    "вода+огонь:gentle": "steam",
+    "водород+огонь:gentle": "plasma",
+    "водород+огонь:impact": "lightning",
+    "огонь+уголь:gentle": "lava",
+    "огонь+уголь:impact": "nitro",
+    "вода+водород:gentle": "electron",
+    "вода+уголь:centrifuge": "magnet",
+    "алмаз+вода:gentle": "chrono_crystal",
+    "грави-ядро+уголь:impact": "black_hole",
+    "грави-ядро+грави-ядро:impact": "black_hole",
+    "графит+электрон:gentle": "satellite",
+    "алмаз+водород:centrifuge": "satellite",
+    "огонь+пар:impact": "lightning",
+    "вода+плазма:impact": "antimatter",
+    "лава+плазма:centrifuge": "supernova",
+    "вода+лава:gentle": "steam",
+    "вода+лава:impact": "diamond",
+    "водород+электрон:gentle": "plasma",
+    "магнит+электрон:impact": "antimatter"
+  },
+  "wildcards": [
+    {
+      "id": "wc_black_hole_impact",
+      "match_a": { "id": "black_hole" },
+      "match_b": { "any": true },
+      "condition": "impact",
+      "result_id": "supernova"
+    },
+    {
+      "id": "wc_time_slow_unstable_gentle",
+      "match_a": { "behavior": "time_slow" },
+      "match_b": { "behavior": "unstable" },
+      "condition": "gentle",
+      "result_id": "chrono_crystal"
+    },
+    {
+      "id": "wc_gravity_orbit_centrifuge",
+      "match_a": { "behavior": "gravity_well" },
+      "match_b": { "behavior": "orbit" },
+      "condition": "centrifuge",
+      "result_id": "satellite"
+    },
+    {
+      "id": "wc_chain_spark_wave_impact",
+      "match_a": { "behavior": "chain_spark" },
+      "match_b": { "shape": "wave" },
+      "condition": "impact",
+      "result_id": "lightning"
+    }
+  ],
+  "quests": [
+    {
+      "id": "q1",
+      "title": "Запусти орбиту",
+      "hint": "Удержи тело на орбите вокруг грави-ядра",
+      "type": "state_orbit"
+    },
+    {
+      "id": "q2",
+      "title": "Укроти распад",
+      "hint": "Замедли нестабильный элемент куполом времени",
+      "type": "state_time_slow_unstable"
+    },
+    {
+      "id": "q3",
+      "title": "Цепной импульс",
+      "hint": "Передай искру и запусти ударный синтез",
+      "type": "state_chain_impact"
+    },
+    {
+      "id": "q4",
+      "title": "Слияние в Вихре",
+      "hint": "Включи Вихрь и слей пару в ядре",
+      "type": "condition_centrifuge"
+    }
+  ],
+  "super_artifacts": [
+    {
+      "id": "artifact_singularity_heart",
+      "name": "Сердце Сингулярности",
+      "code": "Sg",
+      "title": "Сингулярный Алхимик",
+      "dominant_behavior": "gravity_well",
+      "color_primary": "#A855F7",
+      "color_secondary": "#F3E8FF",
+      "flavor": "Материя подчинилась твоей гравитации."
+    },
+    {
+      "id": "artifact_harmonic_orrery",
+      "name": "Орбитальный Оракул",
+      "code": "Or",
+      "title": "Хранитель Орбит",
+      "dominant_behavior": "orbit",
+      "color_primary": "#2DD4BF",
+      "color_secondary": "#CCFBF1",
+      "flavor": "Ты выстроил идеальный танец небесных тел."
+    },
+    {
+      "id": "artifact_nova_catalyst",
+      "name": "Катализатор Сверхновой",
+      "code": "Nv",
+      "title": "Повелитель Распада",
+      "dominant_behavior": "unstable",
+      "color_primary": "#F97316",
+      "color_secondary": "#FEF08A",
+      "flavor": "Хаос взрывов стал твоим источником энергии."
+    },
+    {
+      "id": "artifact_tesla_nexus",
+      "name": "Нексус Теслы",
+      "code": "Tx",
+      "title": "Мастер Разряда",
+      "dominant_behavior": "chain_spark",
+      "color_primary": "#E879F9",
+      "color_secondary": "#FAE8FF",
+      "flavor": "Единая искра зажгла всю камеру коллайдера."
+    },
+    {
+      "id": "artifact_chrono_astrolabe",
+      "name": "Хроно-Астролябия",
+      "code": "Ca",
+      "title": "Владыка Времени",
+      "dominant_behavior": "time_slow",
+      "color_primary": "#818CF8",
+      "color_secondary": "#E0E7FF",
+      "flavor": "Даже мгновение распада застыло в твоём куполе."
+    }
+  ]
+}
