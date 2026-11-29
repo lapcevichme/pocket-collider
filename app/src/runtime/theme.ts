@@ -8,8 +8,8 @@ export const TE_THEME = {
   // Warm matte graphite aluminum & dark recessed obsidian glass (ZERO cold blue/slate)
   bg: {
     scene: '#121210',
-    panel: '#141412F2',
-    panelSubtle: '#161614E0',
+    panel: '#141412',
+    panelSubtle: '#161614',
     surface: '#1F1E1C',
     surfaceElevated: '#2A2926',
     modal: '#161614FA',
@@ -66,3 +66,66 @@ export const TE_THEME = {
   // Ultra-subtle optical reflection on matte glass (NO blurry neon glow)
   glowOpacity: 0.14,
 } as const
+
+/** Safe-area comfort knobs and mobile Android ergonomic geometry tokens. */
+export const TE_LAYOUT = {
+  comfortTop: 10,
+  comfortBottom: 14,
+  comfortSide: 12,
+  minTouchHeight: 44,
+  hudSideInset: 14,
+} as const
+
+type ModalTransitionSpec = Parameters<UIModal['transition']>[0]
+
+type TactilePressedStyle = {
+  opacity: number
+  transform: string
+  duration: number
+  easing: string
+}
+
+const modalTransition: ModalTransitionSpec = {
+  opacity: 0,
+  transform: 'scale(0.94) translateY(16px)',
+  duration: 260,
+}
+
+const sheetTransition: ModalTransitionSpec = {
+  transform: 'translateY(460px)',
+  duration: 260,
+}
+
+const pressed: TactilePressedStyle = {
+  opacity: 0.82,
+  transform: 'scale(0.97)',
+  duration: 90,
+  easing: 'outCubic',
+}
+
+/** Unified motion timings and native transition/press presets for V7 HUD, modals, and sheets. */
+export const TE_MOTION = {
+  modalTransition,
+  sheetTransition,
+  toastEnterMs: 240,
+  toastNewDurationMs: 4800,
+  toastRepeatDurationMs: 3800,
+  bannerEnterMs: 220,
+  bannerDurationMs: 3600,
+  bannerImportantDurationMs: 4400,
+  pressed,
+} as const
+
+/** Applies comfort-top / comfort-bottom clearance to centered UIModal styles. */
+export function withModalSafeArea(
+  style: UIModalStyle & {
+    marginTop?: 'comfort-top' | 'safe-top' | number
+    marginBottom?: 'comfort-bottom' | 'safe-bottom' | number
+  },
+): UIModalStyle {
+  return {
+    marginTop: 'comfort-top',
+    marginBottom: 'comfort-bottom',
+    ...style,
+  } as UIModalStyle
+}

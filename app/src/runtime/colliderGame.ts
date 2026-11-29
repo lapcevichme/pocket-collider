@@ -54,6 +54,10 @@ import {
   HitStopController,
 } from './chamber'
 import { CollapseDirector, shareCollapseCard } from './collapse'
+import {
+  createElementTrayModal,
+  type ElementTrayHandle,
+} from './elementTray'
 import { TouchInputController } from './input'
 import { MotionController } from './motion'
 import {
@@ -70,7 +74,7 @@ import {
   type ScanCompletePayload,
   type ScannerModalHandle,
 } from './scanner'
-import { TE_THEME } from './theme'
+import { TE_LAYOUT, TE_MOTION, TE_THEME } from './theme'
 import {
   createCodexModal,
   createCollapseModal,
@@ -100,7 +104,6 @@ const EXPLOSIVE_BOUNCE_COOLDOWN_MS = 700
 const EXPLOSIVE_BOUNCE_SPEED_CAP = 520
 const EXPLOSIVE_BOUNCE_MIN_SPEED = 85
 const HEAVY_ANVIL_IMPACT_SPEED = 440
-const TOAST_DURATION_MS = 3000
 const CONDITION_LABELS_RU: Record<Condition, string> = {
   gentle: 'мягко',
   impact: 'удар',
@@ -191,6 +194,10 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   private judgeModal!: JudgeModalHandle
   private mutatorModal!: MutatorModalHandle
   private scannerModal!: ScannerModalHandle
+  private elementTrayModal!: ElementTrayHandle
+  private topPanelCard: UIColumn | null = null
+  private collapseCtaBtn: UIButton | null = null
+  private collapsePulseAnim: ReturnType<UIButton['animateTo']> | null = null
 
   private bodies: ColliderBody[] = []
   private nodeToBody = new Map<Node2D, ColliderBody>()
@@ -240,11 +247,13 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   private lastSynthCondition: Condition | null = null
   private modeComboStreak = 0
   private modeComboUntilMs = 0
+  private recentElementIds: string[] = []
+  private resonance80HintCycle = -1
 
   // Reactive HUD signals
   private readonly hudQuest = signal('Квест: —')
   private readonly hudQuestStep = signal('')
-  private readonly hudGoalMode = signal<'penalty' | 'onboarding' | 'order'>('onboarding')
+  private readonly hudGoalMode = signal<'penalty' | 'collapse' | 'onboarding' | 'order'>('onboarding')
   private readonly hudGoalHeader = signal('ОНБОРДИНГ 1/4 · Мягкий синтез')
   private readonly hudGoalPrompt = signal('Вода + Земля → Грязь (держи рядом)')
   private readonly hudGoalLamps = signal(formatPatienceLamps(JUDGE_PATIENCE.MAX_LAMPS))
@@ -262,6 +271,10 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   private readonly hudVortexLabel = signal('Вихрь')
   private readonly hudFeedCharges = signal(`⚡ ${REACTOR_FEED.MAX_CHARGES}/${REACTOR_FEED.MAX_CHARGES}`)
   private readonly dockElements = signal<ElementDef[]>([])
+  private readonly hudDiscoveredCount = signal(4)
+  private readonly recentQuickElement = signal<ElementDef | null>(null)
+  private readonly topPanelBottomPx = signal(168)
+  private readonly bottomBarClearancePx = signal(136)
 
   // Thermal-printer 3s flavor toast signals
   private readonly toastVisible = signal(false)
@@ -279,6 +292,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   private dbgTouchS2wMarker: Path2D | null = null
   private dbgBodyOverlays = new Map<number, { phys: Path2D; grab: Path2D }>()
   private ventPath: Path2D | null = null
+  private ventLabel: Text2D | null = null
   private deliverGatePath: Path2D | null = null
   private deliverGateLabel: Text2D | null = null
   private orbitProgressPath: Path2D | null = null
@@ -316,14 +330,26 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     const centerX = (this.bounds.left + this.bounds.right) * 0.5
     const centerY = (this.bounds.top + this.bounds.bottom) * 0.5
 
-    // Pre-allocate vent bar, top delivery gate, quest progress arcs, and overheat flash frame.
-    this.ventPath = Path2D.roundRect([this.bounds.width * 0.56, 22], 10, {
-      position: [centerX, innerBottom + 14],
+    // Pre-allocate right-wall vent slot, top delivery gate, quest progress arcs, and overheat flash frame.
+    const [ventX, ventY] = this.getVentSlotCenter()
+    this.ventPath = Path2D.roundRect([42, 92], 12, {
+      position: [ventX, ventY],
       fill: '#EF444424',
       stroke: { width: 2, units: 'px', color: '#EF444499' },
     })
     this.ventPath.z = 3
     this.ventPath.visible = false
+
+    this.ventLabel = new Text2D({
+      font: this.fonts.bold,
+      text: '✕',
+      fontSize: 18,
+      color: '#F87171CC',
+      outline: { width: 0.12, color: TE_THEME.text.outline },
+      position: [ventX, ventY],
+      z: 4,
+    })
+    this.ventLabel.visible = false
 
     this.deliverGatePath = Path2D.roundRect([this.bounds.width * 0.62, 24], 10, {
       position: [centerX, innerTop - 16],
@@ -380,6 +406,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
 
     this.scene.add(
       this.ventPath,
+      this.ventLabel,
       this.deliverGatePath,
       this.deliverGateLabel,
       this.orbitTetherPath,
@@ -409,7 +436,8 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       bounds: this.bounds,
       getBodies: () => this.bodies,
       onVibrate: (style) => this.vibrate(style),
-      onDragRelease: (body, worldX, worldY) => this.handleDragRelease(body, worldX, worldY),
+      onDragRelease: (body, worldX, worldY, releaseSpeed) =>
+        this.handleDragRelease(body, worldX, worldY, releaseSpeed),
       onDebugTouch: (info) => this.handleDebugTouch(info),
     })
     this.input.attach()
@@ -431,6 +459,12 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   onDetach(): void {
     this.judgeRequestSeq += 1
     this.judgeInFlight = false
+    if (this.collapsePulseAnim) {
+      this.collapsePulseAnim.cancel()
+      this.collapsePulseAnim = null
+    }
+    this.collapseCtaBtn = null
+    this.topPanelCard = null
     this.hitStop.reset()
     this.collapse?.cleanup()
     this.performance?.cleanup()
@@ -442,6 +476,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       this.dbgTouchWorldMarker,
       this.dbgTouchS2wMarker,
       this.ventPath,
+      this.ventLabel,
       this.deliverGatePath,
       this.deliverGateLabel,
       this.orbitProgressPath,
@@ -459,6 +494,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.dbgTouchWorldMarker = null
     this.dbgTouchS2wMarker = null
     this.ventPath = null
+    this.ventLabel = null
     this.deliverGatePath = null
     this.deliverGateLabel = null
     this.orbitProgressPath = null
@@ -481,7 +517,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     }
   }
 
-  private showBanner(text: string, durationMs = 2400): void {
+  private showBanner(text: string, durationMs: number = TE_MOTION.bannerDurationMs): void {
     this.hudBanner.value = text
     this.bannerRemainingMs = durationMs
   }
@@ -490,7 +526,9 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     el: ElementDef,
     isNewElement: boolean,
     modeTag: string,
-    durationMs = TOAST_DURATION_MS,
+    durationMs: number = isNewElement
+      ? TE_MOTION.toastNewDurationMs
+      : TE_MOTION.toastRepeatDurationMs,
     customTitle?: string,
   ): void {
     this.toastCode.value = el.code
@@ -503,8 +541,92 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.toastRemainingMs = durationMs
   }
 
+  private recordRecentElement(el: ElementDef): void {
+    if (!el || !el.id || el.id.startsWith('penalty_')) return
+    const starterIds = Array.isArray(this.seed.starters) ? this.seed.starters : []
+    if (starterIds.indexOf(el.id) !== -1) return
+
+    this.recentElementIds = [
+      el.id,
+      ...this.recentElementIds.filter((id) => id !== el.id),
+    ].slice(0, 8)
+    this.recentQuickElement.value = el
+  }
+
+  private syncRecentQuickElement(snap = this.progression.getState()): void {
+    const starterIds = Array.isArray(this.seed.starters) ? this.seed.starters : []
+    const validRecent: string[] = []
+    for (let i = 0; i < this.recentElementIds.length; i++) {
+      const id = this.recentElementIds[i]
+      if (
+        !id.startsWith('penalty_') &&
+        starterIds.indexOf(id) === -1 &&
+        snap.discoveredElements[id]
+      ) {
+        validRecent.push(id)
+      }
+    }
+    this.recentElementIds = validRecent.slice(0, 8)
+
+    if (this.recentElementIds.length > 0) {
+      this.recentQuickElement.value = snap.discoveredElements[this.recentElementIds[0]] ?? null
+      return
+    }
+
+    for (let i = snap.discoveredOrder.length - 1; i >= 0; i--) {
+      const id = snap.discoveredOrder[i]
+      if (id.startsWith('penalty_') || starterIds.indexOf(id) !== -1) continue
+      const el = snap.discoveredElements[id]
+      if (el) {
+        this.recentElementIds = [id]
+        this.recentQuickElement.value = el
+        return
+      }
+    }
+    this.recentQuickElement.value = null
+  }
+
+  private maybeShowResonance80Hint(snap = this.progression.getState()): void {
+    const pct = Math.max(0, Math.min(100, Math.round(snap.resonance)))
+    if (
+      snap.activePenaltyId === null &&
+      pct >= 80 &&
+      pct < 100 &&
+      !this.collapse.isActive() &&
+      this.resonance80HintCycle !== snap.collapseCycle
+    ) {
+      this.resonance80HintCycle = snap.collapseCycle
+      this.showBanner(
+        '⚡ Резонанс 80%+ — скоро откроется Коллапс и Мутатор!',
+        TE_MOTION.bannerImportantDurationMs,
+      )
+    }
+  }
+
+  private syncCollapsePulse(isCollapseMode: boolean): void {
+    if (!this.collapseCtaBtn) return
+    if (isCollapseMode) {
+      if (!this.collapsePulseAnim) {
+        this.collapseCtaBtn.style.opacity = 1
+        this.collapsePulseAnim = this.collapseCtaBtn.animateTo({
+          opacity: [1, 0.72, 1],
+          duration: 1300,
+          loop: true,
+          easing: 'inOutSine',
+        })
+      }
+    } else {
+      if (this.collapsePulseAnim) {
+        this.collapsePulseAnim.cancel()
+        this.collapsePulseAnim = null
+      }
+      this.collapseCtaBtn.style.opacity = 1
+    }
+  }
+
   private handleScannedElement(payload: ScanCompletePayload): void {
     this.progression.registerScannedElement(payload.element)
+    this.recordRecentElement(payload.element)
     this.persistProgression()
     this.refreshHudFromProgression()
 
@@ -519,9 +641,19 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       payload.element,
       true,
       '📷 СКАН',
-      3500,
+      TE_MOTION.toastNewDurationMs,
       `📷 ${payload.detectedObject} → ${payload.element.name}`,
     )
+
+    const scanSnap = this.progression.getState()
+    if (Math.round(scanSnap.resonance) >= 100) {
+      this.showBanner(
+        '⚡ РЕЗОНАНС 100%! Нажми «💥 ЗАПУСТИТЬ КОЛЛАПС!» наверху!',
+        TE_MOTION.bannerImportantDurationMs,
+      )
+    } else {
+      this.maybeShowResonance80Hint(scanSnap)
+    }
   }
 
   private syncActiveMutatorModifiers(): void {
@@ -586,6 +718,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     if (clamped >= REACTOR_FEED.MAX_CHARGES) {
       this.feedRechargeAccumMs = 0
     }
+    this.elementTrayModal?.updateCharges(clamped, REACTOR_FEED.MAX_CHARGES)
   }
 
   private hideLiveVisualOverlays(): void {
@@ -593,6 +726,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.ventHighlighted = false
     this.deliverHighlighted = false
     if (this.ventPath) this.ventPath.visible = false
+    if (this.ventLabel) this.ventLabel.visible = false
     if (this.deliverGatePath) this.deliverGatePath.visible = false
     if (this.deliverGateLabel) this.deliverGateLabel.visible = false
     if (this.orbitTetherPath) this.orbitTetherPath.visible = false
@@ -640,7 +774,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
 
     if (snap.resonance >= 100) {
       this.hudQuestStep.value = '100%'
-      this.hudQuest.value = 'РЕЗОНАНС 100%! Нажми «КОЛЛАПС!» внизу!'
+      this.hudQuest.value = 'РЕЗОНАНС 100%! Нажми «💥 ЗАПУСТИТЬ КОЛЛАПС!» наверху!'
       return null
     }
 
@@ -757,7 +891,10 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.vibrate('success')
     this.audio.playSfx('discover')
     const order = this.resolveActiveOrder()
-    this.showBanner(`🎉 Протокол 4/4 пройден! Заказ #1: ${order.shortPrompt}`, 3400)
+    this.showBanner(
+      `🎉 Протокол 4/4 пройден! Заказ #1: ${order.shortPrompt}`,
+      TE_MOTION.bannerImportantDurationMs,
+    )
   }
 
   private enterPenaltyMiniScene(scenario: PenaltyScenarioDef): void {
@@ -772,7 +909,10 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.refreshHudFromProgression()
     this.shake.trigger(9, 0.25)
     this.vibrate('heavy')
-    this.showBanner(`🚨 ${scenario.title} ${scenario.promptHint}!`, 3400)
+    this.showBanner(
+      `🚨 ${scenario.title} ${scenario.promptHint}!`,
+      TE_MOTION.bannerImportantDurationMs,
+    )
   }
 
   private openScanner(): void {
@@ -790,8 +930,21 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         scenario
           ? `🚨 ${scenario.promptHint} → ${scenario.result.name}`
           : 'Соедини оба элемента в колбе!',
-        2200,
+        TE_MOTION.bannerDurationMs,
       )
+      return
+    }
+    if (Math.round(snap.resonance) >= 100 && !this.collapse.isActive()) {
+      this.vibrate('tick')
+      this.showBanner(
+        '⚡ Резонанс 100%! Нажми «💥 ЗАПУСТИТЬ КОЛЛАПС!» прямо под строкой!',
+        TE_MOTION.bannerImportantDurationMs,
+      )
+      this.topPanelCard?.animateFrom({
+        opacity: 0.7,
+        duration: 220,
+        easing: 'outCubic',
+      })
       return
     }
     const onboarding = getOnboardingGoal(snap)
@@ -801,18 +954,19 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         return
       }
       this.vibrate('tick')
-      this.showBanner(onboarding.hintText, 2400)
+      this.showBanner(onboarding.hintText, TE_MOTION.bannerDurationMs)
       return
     }
     const order = this.resolveActiveOrder(snap)
     this.vibrate('tick')
-    this.showBanner(`📻 ${order.caller}: ${order.prompt}`, 3200)
+    this.showBanner(`📻 ${order.caller}: ${order.prompt}`, TE_MOTION.bannerDurationMs)
   }
 
   private refreshHudFromProgression(): void {
     const snap = this.progression.getState()
     const totalDiscovered = snap.discoveredOrder.length
     const pct = Math.max(0, Math.min(100, Math.round(snap.resonance)))
+    const prevMode = this.hudGoalMode.value
     this.hudResonancePct.value = pct
     this.hudCollapseReady.value =
       pct >= 100 && !this.collapse.isActive() && snap.activePenaltyId === null
@@ -825,6 +979,14 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       this.hudGoalPrompt.value = `${penaltyScenario.promptHint} → ${penaltyScenario.result.name}`
       this.hudGoalLamps.value = formatPatienceLamps(0)
       this.hudOrderPatience.value = 0
+      this.hudOnboardingStep.value = null
+      this.hudIsScannerOrder.value = false
+    } else if (pct >= 100 && !this.collapse.isActive()) {
+      this.hudGoalMode.value = 'collapse'
+      this.hudGoalHeader.value = '⚡ РЕЗОНАНС 100% · ВЫКУЙ АРТЕФАКТ И МУТАТОР!'
+      this.hudGoalPrompt.value = ''
+      this.hudGoalLamps.value = formatPatienceLamps(JUDGE_PATIENCE.MAX_LAMPS)
+      this.hudOrderPatience.value = JUDGE_PATIENCE.MAX_LAMPS
       this.hudOnboardingStep.value = null
       this.hudIsScannerOrder.value = false
     } else {
@@ -849,6 +1011,16 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       }
     }
 
+    const isCollapseNow = this.hudGoalMode.value === 'collapse'
+    this.syncCollapsePulse(isCollapseNow)
+    if (isCollapseNow && prevMode !== 'collapse') {
+      this.topPanelCard?.animateFrom({
+        opacity: 0.65,
+        duration: 240,
+        easing: 'outCubic',
+      })
+    }
+
     const mutator = getMutatorById(snap.activeMutatorId)
     if (mutator) {
       this.hudMutatorBadge.value = mutator.badge
@@ -869,6 +1041,8 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       }
     }
     this.dockElements.value = [...curated, ...isotopes]
+    this.hudDiscoveredCount.value = this.dockElements.value.length
+    this.syncRecentQuickElement(snap)
     this.refreshQuestCoach(Date.now())
   }
 
@@ -1026,19 +1200,31 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       return
     }
     if (Math.round(snap.resonance) >= 100) {
-      this.showBanner('РЕЗОНАНС 100%! Нажми «КОЛЛАПС!» чтобы выковать Артефакт!', 3200)
+      this.showBanner(
+        '⚡ РЕЗОНАНС 100%! Нажми «💥 ЗАПУСТИТЬ КОЛЛАПС!» наверху!',
+        TE_MOTION.bannerImportantDurationMs,
+      )
+      this.topPanelCard?.animateFrom({
+        opacity: 0.55,
+        transform: 'scale(0.98)',
+        duration: 260,
+        easing: 'outCubic',
+      })
+      return
     }
+    this.maybeShowResonance80Hint(snap)
   }
 
   private startCollapseSequence(): void {
     if (this.collapse.isActive() || this.isPenaltyActive()) return
     const snap = this.progression.getState()
-    if (snap.resonance < 100) return
+    if (Math.round(snap.resonance) < 100) return
 
     this.input.cancelAll()
     this.hitStop.reset()
     this.hideLiveVisualOverlays()
     this.hudCollapseReady.value = false
+    this.syncCollapsePulse(false)
 
     const activeEls = this.bodies.map((b) => b.element)
     const collapseResult = this.progression.triggerCollapse(activeEls)
@@ -1137,19 +1323,36 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     const radius = clampElementRadius(el.radius)
     const [sx, sy] = this.findFreeSpawnPoint(radius)
     this.spawnElement(el, sx, sy, 0, 20)
+    this.recordRecentElement(el)
     this.vibrate('tick')
     this.audio.playSfx('clink')
     return true
   }
 
-  private handleDragRelease(body: ColliderBody, worldX: number, worldY: number): boolean {
+  private getVentSlotCenter(): [number, number] {
+    const innerRight = this.bounds.right - this.bounds.innerSidePad
+    const centerY = (this.bounds.top + this.bounds.bottom) * 0.5
+    return [innerRight - 25, centerY]
+  }
+
+  private isPointInVentZone(worldX: number, worldY: number): boolean {
+    const [ventX, ventY] = this.getVentSlotCenter()
+    return Math.abs(worldX - ventX) <= 38 && Math.abs(worldY - ventY) <= 56
+  }
+
+  private handleDragRelease(
+    body: ColliderBody,
+    worldX: number,
+    worldY: number,
+    releaseSpeed: number,
+  ): boolean {
     if (body.inPlasma) return false
     const deliverTriggerY = this.bounds.top - this.bounds.innerTopPad - 48
-    const ventTriggerY = this.bounds.bottom + this.bounds.innerBottomPad + 44
+    const VENT_MAX_RELEASE_SPEED = 340
 
     // Protect the 2 penalty elements from accidental venting or submission during "Сложи, кто ты".
     if (this.isPenaltyActive()) {
-      if (worldY <= ventTriggerY || worldY >= deliverTriggerY) {
+      if (this.isPointInVentZone(worldX, worldY) || worldY >= deliverTriggerY) {
         this.vibrate('tick')
         this.showBanner('Нельзя выкинуть — соедини оба элемента!', 1800)
       }
@@ -1167,10 +1370,10 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       return true
     }
 
-    if (worldY <= ventTriggerY) {
+    if (this.isPointInVentZone(worldX, worldY) && releaseSpeed < VENT_MAX_RELEASE_SPEED) {
       const pos = body.root.position
       this.destroyBody(body)
-      this.spawnShockwave(worldX, pos.y, '#D946EF', body.radius, 2.6, 220)
+      this.spawnShockwave(pos.x, pos.y, '#D946EF', body.radius, 2.6, 220)
       this.setFeedCharges(this.feedCharges + REACTOR_FEED.VENT_REFUND)
       this.vibrate('light')
       this.showBanner('Элемент убран в шлюз (+1 ⚡)', 1600)
@@ -1806,8 +2009,11 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       this.shake.trigger(9, 0.24)
       this.vibrate('success')
       this.audio.playSfx('discover')
-      this.showFlavorToast(result.element, false, '🚨 СЛОЖИ, КТО ТЫ', 4500)
-      this.showBanner(scenario ? scenario.roast : result.element.flavor, 4500)
+      this.showFlavorToast(result.element, false, '🚨 СЛОЖИ, КТО ТЫ', TE_MOTION.toastNewDurationMs)
+      this.showBanner(
+        scenario ? scenario.roast : result.element.flavor,
+        TE_MOTION.bannerImportantDurationMs,
+      )
       return
     }
 
@@ -1877,6 +2083,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.lastSynthCondition = plasma.condition
 
     const update = this.progression.recordDiscovery(result, aEl, bEl)
+    this.recordRecentElement(result.element)
     this.persistProgression()
     this.refreshHudFromProgression()
 
@@ -1891,13 +2098,16 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     const modeTag = CONDITION_LABELS_RU[plasma.condition] ?? plasma.condition
     const comboTag = comboBonus > 0 ? ` • Комбо x${this.modeComboStreak} (+${comboBonus}%)` : ''
 
-    // Show prominent 3-second Thermal-Printer flavor toast on EVERY synthesis result.
+    // Show prominent Thermal-Printer flavor toast on EVERY synthesis result.
     this.showFlavorToast(result.element, update.isNewElement, `${modeTag}${comboTag}`)
 
     if (hit100) {
       this.vibrate('success')
       this.audio.playSfx('discover')
-      this.showBanner('РЕЗОНАНС 100%! Нажми «КОЛЛАПС!» чтобы выковать Артефакт!', 3400)
+      this.showBanner(
+        '⚡ РЕЗОНАНС 100%! Нажми «💥 ЗАПУСТИТЬ КОЛЛАПС!» наверху!',
+        TE_MOTION.bannerImportantDurationMs,
+      )
     } else if (onboardingJustCompleted) {
       this.celebrateOnboardingComplete()
     } else if (completedQuestTitle) {
@@ -1905,21 +2115,23 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       this.audio.playSfx('discover')
       this.showBanner(
         `Квест выполнен: ${completedQuestTitle}! (${behIcon} ${result.element.name})`,
-        3000,
+        TE_MOTION.bannerImportantDurationMs,
       )
     } else if (!prevOnboarding.isComplete && nextOnboarding.stepNumber > prevOnboarding.stepNumber) {
       this.vibrate('success')
       this.audio.playSfx('discover')
       this.showBanner(
         `✅ Шаг ${prevOnboarding.stepNumber}/4 → ${nextOnboarding.title}: ${nextOnboarding.shortPrompt}`,
-        2600,
+        TE_MOTION.bannerImportantDurationMs,
       )
     } else if (update.isNewElement) {
       this.vibrate('success')
       this.audio.playSfx('discover')
+      this.maybeShowResonance80Hint(update.snapshot)
     } else {
       this.vibrate('medium')
       this.audio.playSfx('clink')
+      this.maybeShowResonance80Hint(update.snapshot)
     }
 
     const perfEffect = pickPerformanceEffect(result.element, plasma.condition, update.isNewElement)
@@ -2312,13 +2524,19 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         if (hit100) {
           this.vibrate('success')
           this.audio.playSfx('discover')
-          this.showBanner('РЕЗОНАНС 100%! Нажми «КОЛЛАПС!» чтобы выковать Артефакт!', 3400)
+          this.showBanner(
+            '⚡ РЕЗОНАНС 100%! Нажми «💥 ЗАПУСТИТЬ КОЛЛАПС!» наверху!',
+            TE_MOTION.bannerImportantDurationMs,
+          )
         } else if (!prevOnboarding.isComplete && nextOnboarding.isComplete) {
           this.celebrateOnboardingComplete()
         } else if (update.completedQuest) {
           this.vibrate('success')
           this.audio.playSfx('discover')
-          this.showBanner(`Квест выполнен: ${update.completedQuest.title}!`, 3000)
+          this.showBanner(
+            `Квест выполнен: ${update.completedQuest.title}!`,
+            TE_MOTION.bannerImportantDurationMs,
+          )
         } else if (
           !prevOnboarding.isComplete &&
           nextOnboarding.stepNumber > prevOnboarding.stepNumber
@@ -2327,8 +2545,10 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
           this.audio.playSfx('discover')
           this.showBanner(
             `✅ Шаг ${prevOnboarding.stepNumber}/4 → ${nextOnboarding.title}: ${nextOnboarding.shortPrompt}`,
-            2600,
+            TE_MOTION.bannerImportantDurationMs,
           )
+        } else {
+          this.maybeShowResonance80Hint(update.snapshot)
         }
       }
     }
@@ -2490,6 +2710,9 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.codexModal = createCodexModal(this.seed, {
       onSpawnElement: (el) => this.trySpawnFromUser(el),
     })
+    this.elementTrayModal = createElementTrayModal({
+      onSpawn: (el) => this.trySpawnFromUser(el),
+    })
     this.judgeModal = createJudgeModal({
       onShare: (order, element, result, attemptResult) => {
         void shareJudgeCard(order, element, result, attemptResult)
@@ -2501,7 +2724,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         const snap = this.progression.getState()
         this.showBanner(
           `Минус ${JUDGE_PATIENCE.STRIKE_PENALTY_DELTA}% резонанса · Попыток: ${snap.orderPatience}/${JUDGE_PATIENCE.MAX_LAMPS}`,
-          2400,
+          TE_MOTION.bannerDurationMs,
         )
       },
       onAcceptPenalty: (scenario) => {
@@ -2532,6 +2755,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
           const [sx, sy] = this.findFreeSpawnPoint(radius)
           this.spawnElement(unlockEl, sx, sy, 0, 35)
           this.spawnShockwave(sx, sy, unlockEl.color_primary, 22, 3.0, 300)
+          this.recordRecentElement(unlockEl)
           this.refreshHudFromProgression()
           this.vibrate('success')
           this.audio.playSfx('discover')
@@ -2539,15 +2763,21 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
             unlockEl,
             true,
             '★ СТИХИЯ',
-            3500,
+            TE_MOTION.toastNewDurationMs,
             `ОТКРЫТА СТИХИЯ: ${unlockEl.name}`,
           )
-          this.showBanner(`МУТАТОР: ${mutator.badge} ${mutator.name}`, 2800)
+          this.showBanner(
+            `МУТАТОР: ${mutator.badge} ${mutator.name}`,
+            TE_MOTION.bannerImportantDurationMs,
+          )
         } else {
           this.refreshHudFromProgression()
           this.vibrate('success')
           this.audio.playSfx('discover')
-          this.showBanner(`МУТАТОР АКТИВЕН: ${mutator.badge} ${mutator.name}`, 3000)
+          this.showBanner(
+            `МУТАТОР АКТИВЕН: ${mutator.badge} ${mutator.name}`,
+            TE_MOTION.bannerImportantDurationMs,
+          )
         }
       },
       onSkip: () => {
@@ -2576,7 +2806,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       },
     })
 
-    // Unified Top Goal Slot (Penalty alert / Onboarding 4/4 / Quantum Orders + Patience lamps + Order #3 Cheat-Scanner CTA)
+    // Unified Top Goal Slot (Penalty alert / Collapse 100% CTA / Onboarding 4/4 / Quantum Orders + Patience lamps + Order #3 Cheat-Scanner CTA)
     const goalHeaderRow = UIRow(
       UIText(() => this.hudGoalHeader.value)
         .named('hud_order_caller')
@@ -2621,6 +2851,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       UIText(() => this.hudGoalPrompt.value)
         .named('hud_order_prompt')
         .style({
+          display: () => (this.hudGoalPrompt.value.length > 0 ? 'flex' : 'none'),
           fontSize: 11.5,
           color: () =>
             this.hudGoalMode.value === 'penalty' ? TE_THEME.accent.amber : TE_THEME.text.primary,
@@ -2677,13 +2908,18 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       .named('btn_order_skip')
       .style({
         display: () => (this.hudGoalMode.value === 'order' ? 'flex' : 'none'),
+        minWidth: 38,
+        minHeight: 38,
         backgroundColor: TE_THEME.bg.surface,
         borderWidth: 1,
         borderColor: TE_THEME.border.strong,
         paddingHorizontal: 8,
         paddingVertical: 6,
         borderRadius: TE_THEME.radius.md,
+        justifyContent: 'center',
+        alignItems: 'center',
         flexShrink: 0,
+        $pressed: TE_MOTION.pressed,
       })
       .onClick(() => this.handleSkipOrder())
 
@@ -2697,17 +2933,21 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       .named('btn_order_submit')
       .style({
         display: () => (this.hudGoalMode.value === 'order' ? 'flex' : 'none'),
+        minHeight: 38,
         backgroundColor: TE_THEME.accent.phosphor,
         paddingHorizontal: 10,
         paddingVertical: 7,
         borderRadius: TE_THEME.radius.md,
+        justifyContent: 'center',
+        alignItems: 'center',
         flexShrink: 0,
+        $pressed: TE_MOTION.pressed,
       })
       .onClick(() => this.handleSubmitButton())
 
     const orderScannerCtaBtn = UIButton(
       UIText('📷 ЧИТ-СКАНЕР · ВЗЛОМАТЬ СТОЛ').style({
-        fontSize: 11,
+        fontSize: 11.5,
         fontWeight: 'bold',
         color: TE_THEME.text.onAccent,
         textWrap: 'nowrap',
@@ -2717,15 +2957,44 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       .style({
         display: () =>
           this.hudGoalMode.value === 'order' && this.hudIsScannerOrder.value ? 'flex' : 'none',
+        minHeight: TE_LAYOUT.minTouchHeight,
         backgroundColor: TE_THEME.accent.amber,
-        paddingHorizontal: 10,
-        paddingVertical: 6,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
         borderRadius: TE_THEME.radius.md,
         justifyContent: 'center',
         alignItems: 'center',
-        $pressed: { opacity: 0.78 },
+        $pressed: TE_MOTION.pressed,
       })
       .onClick(() => this.openScanner())
+
+    const collapseCtaBtn = UIButton(
+      UIText('💥 ЗАПУСТИТЬ КОЛЛАПС!').style({
+        fontSize: 13,
+        fontWeight: 'bold',
+        color: TE_THEME.text.onAccent,
+        textWrap: 'nowrap',
+      }),
+    )
+      .named('btn_collapse')
+      .style({
+        display: () => (this.hudGoalMode.value === 'collapse' ? 'flex' : 'none'),
+        minHeight: TE_LAYOUT.minTouchHeight,
+        backgroundColor: TE_THEME.accent.amber,
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+        borderRadius: TE_THEME.radius.md,
+        justifyContent: 'center',
+        alignItems: 'center',
+        $pressed: TE_MOTION.pressed,
+      })
+      .onLayout((box) => {
+        if (box.width > 0 && this.hudGoalMode.value === 'collapse') {
+          this.syncCollapsePulse(true)
+        }
+      })
+      .onClick(() => this.startCollapseSequence())
+    this.collapseCtaBtn = collapseCtaBtn
 
     const orderRadioBar = UIColumn(
       UIRow(orderInfoBtn, skipOrderBtn, submitOrderBtn).style({
@@ -2733,6 +3002,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         alignItems: 'center',
       }),
       orderScannerCtaBtn,
+      collapseCtaBtn,
     ).style({
       gap: 6,
       alignItems: 'stretch',
@@ -2766,8 +3036,10 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         backgroundColor: TE_THEME.bg.surfaceElevated,
         borderWidth: 1,
         borderColor: TE_THEME.border.strong,
-        padding: 6,
+        paddingHorizontal: 8,
+        paddingVertical: 6,
         borderRadius: TE_THEME.radius.md,
+        $pressed: TE_MOTION.pressed,
       })
       .onClick(() => {
         this.input.cancelAll()
@@ -2788,8 +3060,10 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         backgroundColor: TE_THEME.bg.surface,
         borderWidth: 1,
         borderColor: TE_THEME.border.hairline,
-        padding: 6,
+        paddingHorizontal: 8,
+        paddingVertical: 6,
         borderRadius: TE_THEME.radius.md,
+        $pressed: TE_MOTION.pressed,
       })
       .onClick(() => {
         const enabled = this.audio.toggleSound()
@@ -2844,107 +3118,133 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       SHOW_DEBUG_HUD ? dbgBtn : null,
     ).style({ gap: 6, alignItems: 'center' })
 
-    const topPanel = UIWidget(
-      UIColumn(orderRadioBar, resonanceTrack, statusRow).style({
-        gap: 6,
-        backgroundColor: TE_THEME.bg.panel,
-        borderWidth: 1,
-        borderColor: () =>
-          this.hudGoalMode.value === 'penalty'
-            ? TE_THEME.accent.danger
-            : this.hudGoalMode.value === 'order' && this.hudIsScannerOrder.value
-              ? TE_THEME.accent.amber
-              : TE_THEME.border.hairline,
-        padding: 10,
-        borderRadius: TE_THEME.radius.lg,
-        alignItems: 'stretch',
-      }),
-    ).style({
-      left: 16,
-      right: 16,
-      top: 36,
+    const topPanelCard = UIColumn(orderRadioBar, resonanceTrack, statusRow).style({
+      gap: 6,
+      backgroundColor: TE_THEME.bg.panel,
+      borderWidth: () =>
+        this.hudGoalMode.value === 'collapse' || this.hudGoalMode.value === 'penalty' ? 2 : 1,
+      borderColor: () =>
+        this.hudGoalMode.value === 'penalty'
+          ? TE_THEME.accent.danger
+          : this.hudGoalMode.value === 'collapse' ||
+              (this.hudGoalMode.value === 'order' && this.hudIsScannerOrder.value)
+            ? TE_THEME.accent.amber
+            : TE_THEME.border.hairline,
+      padding: 10,
+      borderRadius: TE_THEME.radius.lg,
+      alignItems: 'stretch',
     })
+    this.topPanelCard = topPanelCard
 
-    // Non-blocking 3-second Thermal-Printer flavor toast right below the top HUD
-    const flavorToast = UIWidget(
-      UIRow(
-        UIBox().style({
-          width: 4,
-          alignSelf: 'stretch',
-          backgroundColor: () => this.toastAccent.value,
-          borderRadius: TE_THEME.radius.sm,
-          flexShrink: 0,
-        }),
-        UIColumn(
-          UIRow(
-            UIText(() => this.toastCode.value).style({
-              fontSize: 11,
-              fontWeight: 'bold',
-              color: TE_THEME.text.onAccent,
-              backgroundColor: () => this.toastAccent.value,
-              paddingHorizontal: 6,
-              paddingVertical: 2,
-              borderRadius: TE_THEME.radius.sm,
-              flexShrink: 0,
-            }),
-            UIText(() => this.toastName.value).style({
-              fontSize: 13.5,
-              fontWeight: 'bold',
-              color: TE_THEME.text.primary,
-              flexGrow: 1,
-              flexShrink: 1,
-              minWidth: 0,
-              textWrap: 'wrap',
-            }),
-            UIText(() => (this.toastIsNew.value ? '★ НОВОЕ' : this.toastModeTag.value)).style({
-              fontSize: 9.5,
-              fontWeight: 'bold',
-              color: () => (this.toastIsNew.value ? TE_THEME.text.onAccent : TE_THEME.text.secondary),
-              backgroundColor: () =>
-                this.toastIsNew.value ? TE_THEME.accent.amber : TE_THEME.bg.surfaceElevated,
-              paddingHorizontal: 5,
-              paddingVertical: 2,
-              borderRadius: TE_THEME.radius.sm,
-              flexShrink: 0,
-            }),
-          ).style({
-            gap: 6,
-            alignItems: 'center',
+    const topPanel = UIWidget(topPanelCard)
+      .style({
+        left: TE_LAYOUT.hudSideInset,
+        right: TE_LAYOUT.hudSideInset,
+        top: 'comfort-top',
+      })
+      .onLayout((box) => {
+        this.topPanelBottomPx.value = Math.max(120, Math.round(box.top + box.height + 8))
+      })
+
+    // Animated non-blocking Thermal-Printer flavor toast positioned cleanly below topPanel (tap to dismiss)
+    const toastDismissBtn = UIButton(
+      UIBox().style({
+        width: 4,
+        alignSelf: 'stretch',
+        backgroundColor: () => this.toastAccent.value,
+        borderRadius: TE_THEME.radius.sm,
+        flexShrink: 0,
+      }),
+      UIColumn(
+        UIRow(
+          UIText(() => this.toastCode.value).style({
+            fontSize: 11,
+            fontWeight: 'bold',
+            color: TE_THEME.text.onAccent,
+            backgroundColor: () => this.toastAccent.value,
+            paddingHorizontal: 6,
+            paddingVertical: 2,
+            borderRadius: TE_THEME.radius.sm,
+            flexShrink: 0,
           }),
-          UIText(() => this.toastFlavor.value).style({
-            fontSize: 12.5,
-            color: TE_THEME.text.secondary,
+          UIText(() => this.toastName.value).style({
+            fontSize: 13.5,
+            fontWeight: 'bold',
+            color: TE_THEME.text.primary,
+            flexGrow: 1,
+            flexShrink: 1,
+            minWidth: 0,
             textWrap: 'wrap',
           }),
+          UIText(() => (this.toastIsNew.value ? '★ НОВОЕ' : this.toastModeTag.value)).style({
+            fontSize: 9.5,
+            fontWeight: 'bold',
+            color: () => (this.toastIsNew.value ? TE_THEME.text.onAccent : TE_THEME.text.secondary),
+            backgroundColor: () =>
+              this.toastIsNew.value ? TE_THEME.accent.amber : TE_THEME.bg.surfaceElevated,
+            paddingHorizontal: 5,
+            paddingVertical: 2,
+            borderRadius: TE_THEME.radius.sm,
+            flexShrink: 0,
+          }),
         ).style({
-          gap: 4,
-          flexGrow: 1,
-          flexShrink: 1,
-          minWidth: 0,
-          alignItems: 'stretch',
+          gap: 6,
+          alignItems: 'center',
+        }),
+        UIText(() => this.toastFlavor.value).style({
+          fontSize: 12.5,
+          color: TE_THEME.text.secondary,
+          textWrap: 'wrap',
         }),
       ).style({
+        gap: 4,
+        flexGrow: 1,
+        flexShrink: 1,
+        minWidth: 0,
+        alignItems: 'stretch',
+      }),
+    )
+      .named('btn_toast_dismiss')
+      .style({
+        alignSelf: 'stretch',
         gap: 9,
         alignItems: 'center',
+        justifyContent: 'flex-start',
         backgroundColor: TE_THEME.bg.panel,
         borderWidth: 1,
         borderColor: TE_THEME.border.strong,
         borderRadius: TE_THEME.radius.md,
         paddingHorizontal: 10,
         paddingVertical: 8,
-      }),
-    )
-      .named('hud_flavor_toast')
-      .style({
-        left: 16,
-        right: 16,
-        top: () =>
-          this.hudGoalMode.value === 'order' && this.hudIsScannerOrder.value ? 178 : 150,
-        pointerEvents: 'none',
-        opacity: () => (this.toastVisible.value ? 1 : 0),
+        pointerEvents: () => (this.toastVisible.value ? 'all' : 'none'),
+        $pressed: TE_MOTION.pressed,
+      })
+      .onClick(() => {
+        if (!this.toastVisible.value) return
+        this.toastVisible.value = false
+        this.toastRemainingMs = 0
       })
 
-    // Floating status/hint banner (bottom-aligned above dock so it never collides with top toast)
+    const flavorToast = UIWidget(toastDismissBtn)
+      .named('hud_flavor_toast')
+      .style({
+        left: TE_LAYOUT.hudSideInset,
+        right: TE_LAYOUT.hudSideInset,
+        top: () => this.topPanelBottomPx.value,
+        opacity: 0,
+        transform: 'translateY(-12px)',
+        pointerEvents: 'none',
+        $visible: {
+          opacity: 1,
+          transform: 'translateY(0px)',
+          pointerEvents: 'all',
+          duration: TE_MOTION.toastEnterMs,
+          easing: 'outCubic',
+        },
+      })
+      .class({ visible: () => this.toastVisible.value })
+
+    // Floating status/hint banner (bottom-aligned above bottomBar with $visible fade+slide animation)
     const banner = UIWidget(
       UIText(() => this.hudBanner.value)
         .named('hud_banner')
@@ -2954,74 +3254,221 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
           backgroundColor: TE_THEME.bg.panel,
           borderWidth: 1,
           borderColor: TE_THEME.border.strong,
-          padding: 6,
+          paddingHorizontal: 10,
+          paddingVertical: 8,
           borderRadius: TE_THEME.radius.md,
           textWrap: 'wrap',
+          textAlign: 'center',
         }),
-    ).style({
-      left: 24,
-      right: 24,
-      bottom: 118,
-      pointerEvents: 'none',
-      opacity: () => (this.hudBanner.value.length > 0 ? 1 : 0),
-    })
+    )
+      .style({
+        left: TE_LAYOUT.hudSideInset + 8,
+        right: TE_LAYOUT.hudSideInset + 8,
+        bottom: () => this.bottomBarClearancePx.value,
+        pointerEvents: 'none',
+        opacity: 0,
+        transform: 'translateY(10px)',
+        $visible: {
+          opacity: 1,
+          transform: 'translateY(0px)',
+          duration: TE_MOTION.bannerEnterMs,
+          easing: 'outCubic',
+        },
+      })
+      .class({ visible: () => this.hudBanner.value.length > 0 })
 
-    // Bottom bar: quick spawn buttons with behavior icons + Feed charges + Vortex + Reset + Collapse
-    const spawnDock = UIScrollable(
-      UIRow(() =>
-        this.dockElements.value.map((el) => {
-          const meta = BEHAVIOR_META[el.behavior] ?? BEHAVIOR_META.neutral
-          return UIButton(
-            UIRow(
-              UIText(meta.icon).style({
-                fontSize: 11,
-                color: TE_THEME.text.secondary,
-              }),
-              UIText(el.code).style({
-                fontSize: 10.5,
-                fontWeight: 'bold',
-                color: TE_THEME.text.onAccent,
-                backgroundColor: el.color_primary,
-                paddingHorizontal: 5,
-                paddingVertical: 2,
-                borderRadius: TE_THEME.radius.sm,
-              }),
-              UIText(el.name).style({
-                fontSize: 11,
-                color: TE_THEME.text.primary,
-              }),
-            ).style({ gap: 5, alignItems: 'center' }),
-          )
-            .named(`dock_${el.id}`)
-            .style({
-              backgroundColor: TE_THEME.bg.dockChip,
-              paddingHorizontal: 8,
-              paddingVertical: 6,
-              borderRadius: TE_THEME.radius.md,
-              borderWidth: 1,
-              borderColor: TE_THEME.border.hairline,
-            })
-            .onClick(() => {
-              this.trySpawnFromUser(el)
-            })
+    // Compact non-scrolling Quick Dock: 4 pinned starters + recent crafted/scanned chip + ⊞ ВСЕ (N) sheet button
+    const starterDockButtons = getStarterElements(this.seed).map((el) =>
+      UIButton(
+        UIBox(
+          UIText(el.code).style({
+            fontSize: 10,
+            fontWeight: 'bold',
+            color: TE_THEME.text.onAccent,
+            textWrap: 'nowrap',
+          }),
+        ).style({
+          backgroundColor: el.color_primary,
+          paddingHorizontal: 6,
+          paddingVertical: 1,
+          borderRadius: TE_THEME.radius.sm,
         }),
-      ).style({ gap: 6 }),
+        UIText(el.name).style({
+          fontSize: 9,
+          fontWeight: 'bold',
+          color: TE_THEME.text.secondary,
+          minWidth: 0,
+          textWrap: 'nowrap',
+          lineClamp: 1,
+          textOverflow: 'ellipsis',
+          textAlign: 'center',
+        }),
+      )
+        .named(`dock_${el.id}`)
+        .style({
+          flexDirection: 'column',
+          justifyContent: 'center',
+          alignItems: 'center',
+          gap: 2,
+          flexGrow: 1,
+          flexBasis: 0,
+          minWidth: 0,
+          minHeight: 42,
+          paddingHorizontal: 4,
+          paddingVertical: 4,
+          backgroundColor: TE_THEME.bg.dockChip,
+          borderRadius: TE_THEME.radius.md,
+          borderWidth: 1,
+          borderColor: TE_THEME.border.hairline,
+          pointerEvents: () => (this.hudGoalMode.value === 'penalty' ? 'none' : 'all'),
+          $pressed: TE_MOTION.pressed,
+        })
+        .onClick(() => {
+          this.trySpawnFromUser(el)
+        }),
+    )
+
+    const recentQuickBtn = UIButton(
+      UIRow(
+        UIBox(
+          UIText(() => this.recentQuickElement.value?.code ?? '').style({
+            fontSize: 9.5,
+            fontWeight: 'bold',
+            color: TE_THEME.text.onAccent,
+            textWrap: 'nowrap',
+          }),
+        ).style({
+          backgroundColor: () =>
+            this.recentQuickElement.value?.color_primary ?? TE_THEME.bg.surfaceElevated,
+          paddingHorizontal: 5,
+          paddingVertical: 1,
+          borderRadius: TE_THEME.radius.sm,
+          flexShrink: 0,
+        }),
+        UIText(() => {
+          const el = this.recentQuickElement.value
+          if (!el) return ''
+          return (BEHAVIOR_META[el.behavior] ?? BEHAVIOR_META.neutral).icon
+        }).style({
+          fontSize: 10,
+          color: () => {
+            const el = this.recentQuickElement.value
+            if (!el || el.behavior === 'neutral') return TE_THEME.text.muted
+            return (BEHAVIOR_META[el.behavior] ?? BEHAVIOR_META.neutral).accentColor
+          },
+          flexShrink: 0,
+        }),
+      ).style({
+        gap: 3,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }),
+      UIText(() => this.recentQuickElement.value?.name ?? '').style({
+        fontSize: 9,
+        fontWeight: 'bold',
+        color: TE_THEME.text.primary,
+        minWidth: 0,
+        textWrap: 'nowrap',
+        lineClamp: 1,
+        textOverflow: 'ellipsis',
+        textAlign: 'center',
+      }),
+    )
+      .named('btn_dock_recent')
+      .style({
+        display: () => (this.recentQuickElement.value ? 'flex' : 'none'),
+        flexDirection: 'column',
+        justifyContent: 'center',
+        alignItems: 'center',
+        gap: 2,
+        flexGrow: 1.4,
+        flexBasis: 0,
+        minWidth: 0,
+        minHeight: 42,
+        paddingHorizontal: 5,
+        paddingVertical: 4,
+        backgroundColor: TE_THEME.bg.surface,
+        borderRadius: TE_THEME.radius.md,
+        borderWidth: 1,
+        borderColor: TE_THEME.border.strong,
+        pointerEvents: () => (this.hudGoalMode.value === 'penalty' ? 'none' : 'all'),
+        $pressed: TE_MOTION.pressed,
+      })
+      .onClick(() => {
+        const el = this.recentQuickElement.value
+        if (el) {
+          this.trySpawnFromUser(el)
+        }
+      })
+
+    const elementTrayBtn = UIButton(
+      UIText(() => `⊞ ВСЕ (${this.hudDiscoveredCount.value})`).style({
+        fontSize: 11,
+        fontWeight: 'bold',
+        color: TE_THEME.accent.amber,
+        textWrap: 'nowrap',
+      }),
+    )
+      .named('btn_element_tray')
+      .style({
+        minHeight: 42,
+        paddingHorizontal: 10,
+        backgroundColor: TE_THEME.bg.surfaceElevated,
+        borderWidth: 1.5,
+        borderColor: TE_THEME.accent.amber,
+        borderRadius: TE_THEME.radius.md,
+        justifyContent: 'center',
+        alignItems: 'center',
+        flexShrink: 0,
+        pointerEvents: () => (this.hudGoalMode.value === 'penalty' ? 'none' : 'all'),
+        $pressed: TE_MOTION.pressed,
+      })
+      .onClick(() => {
+        if (this.collapse.isActive() || this.isPenaltyActive()) {
+          if (this.isPenaltyActive()) {
+            this.vibrate('tick')
+            this.showBanner(
+              'Сначала сложи оба элемента наказания в колбе!',
+              TE_MOTION.bannerDurationMs,
+            )
+          }
+          return
+        }
+        this.input.cancelAll()
+        this.vibrate('tick')
+        this.elementTrayModal.open(
+          this.dockElements.value,
+          this.seed.starters,
+          this.feedCharges,
+          REACTOR_FEED.MAX_CHARGES,
+          this.recentElementIds,
+        )
+      })
+
+    const quickDock = UIRow(
+      ...starterDockButtons,
+      recentQuickBtn,
+      elementTrayBtn,
     ).style({
-      scrollDirection: 'horizontal',
-      height: 38,
+      gap: 6,
+      alignItems: 'center',
       opacity: () => (this.hudGoalMode.value === 'penalty' ? 0.3 : 1),
       pointerEvents: () => (this.hudGoalMode.value === 'penalty' ? 'none' : 'all'),
     })
 
-    const feedChargesBadge = UIText(() => this.hudFeedCharges.value)
-      .named('hud_feed_charges')
-      .style({
-        fontSize: 10.5,
+    const feedChargesBadge = UIBox(
+      UIText(() => this.hudFeedCharges.value).style({
+        fontSize: 11,
         fontWeight: 'bold',
         color: TE_THEME.accent.amber,
+        textWrap: 'nowrap',
+      }),
+    )
+      .named('hud_feed_charges')
+      .style({
+        minHeight: TE_LAYOUT.minTouchHeight,
         backgroundColor: TE_THEME.bg.panel,
-        paddingHorizontal: 6,
-        paddingVertical: 9,
+        paddingHorizontal: 10,
         borderRadius: TE_THEME.radius.md,
         borderWidth: 1,
         borderColor: TE_THEME.border.hairline,
@@ -3030,7 +3477,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
 
     const scanBtn = UIButton(
       UIText('📷 ЧИТ-СКАН').style({
-        fontSize: 10.5,
+        fontSize: 11,
         color: () =>
           this.hudGoalMode.value === 'order' && this.hudIsScannerOrder.value
             ? TE_THEME.text.onAccent
@@ -3041,6 +3488,10 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     )
       .named('btn_scan')
       .style({
+        flexGrow: 1.15,
+        flexBasis: 0,
+        minWidth: 0,
+        minHeight: TE_LAYOUT.minTouchHeight,
         backgroundColor: () =>
           this.hudGoalMode.value === 'order' && this.hudIsScannerOrder.value
             ? TE_THEME.accent.amber
@@ -3050,18 +3501,19 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
           this.hudGoalMode.value === 'order' && this.hudIsScannerOrder.value
             ? TE_THEME.accent.amber
             : TE_THEME.border.strong,
-        paddingHorizontal: 6,
-        paddingVertical: 9,
+        paddingHorizontal: 8,
         borderRadius: TE_THEME.radius.md,
+        justifyContent: 'center',
+        alignItems: 'center',
         opacity: () => (this.hudGoalMode.value === 'penalty' ? 0.35 : 1),
         pointerEvents: () => (this.hudGoalMode.value === 'penalty' ? 'none' : 'all'),
-        flexShrink: 0,
+        $pressed: TE_MOTION.pressed,
       })
       .onClick(() => this.openScanner())
 
     const vortexBtn = UIButton(
       UIText(() => this.hudVortexLabel.value).style({
-        fontSize: 10.5,
+        fontSize: 11,
         color: TE_THEME.text.onSignal,
         fontWeight: 'bold',
         textWrap: 'nowrap',
@@ -3069,76 +3521,75 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     )
       .named('btn_vortex')
       .style({
+        flexGrow: 1,
+        flexBasis: 0,
+        minWidth: 0,
+        minHeight: TE_LAYOUT.minTouchHeight,
         backgroundColor: TE_THEME.accent.signal,
-        paddingHorizontal: 7,
-        paddingVertical: 9,
+        paddingHorizontal: 8,
         borderRadius: TE_THEME.radius.md,
+        justifyContent: 'center',
+        alignItems: 'center',
         opacity: () => (this.hudGoalMode.value === 'penalty' ? 0.35 : 1),
         pointerEvents: () => (this.hudGoalMode.value === 'penalty' ? 'none' : 'all'),
-        flexShrink: 0,
+        $pressed: TE_MOTION.pressed,
       })
       .onClick(() => this.triggerVortexBurst())
 
     const resetBtn = UIButton(
       UIText('Сброс').style({
-        fontSize: 10.5,
+        fontSize: 11,
         color: TE_THEME.text.primary,
+        fontWeight: 'bold',
         textWrap: 'nowrap',
       }),
     )
       .named('btn_reset')
       .style({
+        flexGrow: 0.9,
+        flexBasis: 0,
+        minWidth: 0,
+        minHeight: TE_LAYOUT.minTouchHeight,
         backgroundColor: TE_THEME.bg.surface,
         borderWidth: 1,
         borderColor: TE_THEME.border.strong,
-        paddingHorizontal: 7,
-        paddingVertical: 9,
+        paddingHorizontal: 8,
         borderRadius: TE_THEME.radius.md,
+        justifyContent: 'center',
+        alignItems: 'center',
         opacity: () => (this.hudGoalMode.value === 'penalty' ? 0.35 : 1),
         pointerEvents: () => (this.hudGoalMode.value === 'penalty' ? 'none' : 'all'),
-        flexShrink: 0,
+        $pressed: TE_MOTION.pressed,
       })
       .onClick(() => this.resetChamber())
 
-    const collapseBtn = UIButton(
-      UIText('КОЛЛАПС!').style({
-        fontSize: 10.5,
-        color: TE_THEME.text.onAccent,
-        fontWeight: 'bold',
-        textWrap: 'nowrap',
-      }),
-    )
-      .named('btn_collapse')
-      .style({
-        display: () =>
-          this.hudCollapseReady.value && this.hudGoalMode.value !== 'penalty' ? 'flex' : 'none',
-        backgroundColor: TE_THEME.accent.amber,
-        paddingHorizontal: 7,
-        paddingVertical: 9,
-        borderRadius: TE_THEME.radius.md,
-        flexShrink: 0,
-      })
-      .onClick(() => this.startCollapseSequence())
-
     const bottomBar = UIWidget(
       UIColumn(
-        spawnDock,
-        UIRow(feedChargesBadge, vortexBtn, scanBtn, resetBtn, collapseBtn).style({
-          gap: 4,
+        quickDock,
+        UIRow(feedChargesBadge, vortexBtn, scanBtn, resetBtn).style({
+          gap: 6,
           alignItems: 'center',
         }),
       ).style({ gap: 8 }),
-    ).style({
-      left: 16,
-      right: 16,
-      bottom: 20,
-    })
+    )
+      .style({
+        left: TE_LAYOUT.hudSideInset,
+        right: TE_LAYOUT.hudSideInset,
+        bottom: 'comfort-bottom',
+      })
+      .onLayout((box) => {
+        const fallbackClearance = Math.round(box.height + TE_LAYOUT.comfortBottom + 10)
+        const measuredFromBottom =
+          device.height > 0 && box.top > 0 ? Math.round(device.height - box.top + 10) : 0
+        this.bottomBarClearancePx.value = Math.max(124, fallbackClearance, measuredFromBottom)
+      })
 
     this.scene.widgets.append(
       topPanel,
       flavorToast,
       banner,
       bottomBar,
+      this.elementTrayModal.modal,
       this.codexModal.modal,
       this.collapseModal.modal,
       this.judgeModal.modal,
@@ -3313,7 +3764,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       }
     }
 
-    // 3.5 Vent zone bar + Top Green Delivery Gate visibility while dragging + overheat flash timer
+    // 3.5 Vent zone slot + Top Green Delivery Gate visibility while dragging + overheat flash timer
     const hasDrag = this.input.hasActiveDrag()
     const inPenalty = this.isPenaltyActive()
     if (this.ventPath) {
@@ -3321,24 +3772,35 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       if (this.ventPath.visible !== showVent) {
         this.ventPath.visible = showVent
       }
+      if (this.ventLabel && this.ventLabel.visible !== showVent) {
+        this.ventLabel.visible = showVent
+      }
       if (showVent) {
-        const ventHoverY = this.bounds.bottom + this.bounds.innerBottomPad + 56
         const nearVent = this.input
           .getDraggedBodies()
-          .some((b) => b.root.position.y <= ventHoverY)
+          .some((b) => this.isPointInVentZone(b.root.position.x, b.root.position.y))
         if (nearVent !== this.ventHighlighted) {
           this.ventHighlighted = nearVent
+          if (nearVent) {
+            this.vibrate('tick')
+          }
           this.ventPath.stroke = {
             width: nearVent ? 3 : 2,
             units: 'px',
             color: nearVent ? '#F87171FF' : '#EF444499',
           }
           this.ventPath.fill = nearVent ? '#EF444455' : '#EF444424'
+          if (this.ventLabel) {
+            this.ventLabel.color = nearVent ? '#FEE2E2FF' : '#F87171CC'
+          }
         }
       } else if (this.ventHighlighted) {
         this.ventHighlighted = false
         this.ventPath.stroke = { width: 2, units: 'px', color: '#EF444499' }
         this.ventPath.fill = '#EF444424'
+        if (this.ventLabel) {
+          this.ventLabel.color = '#F87171CC'
+        }
       }
     }
 

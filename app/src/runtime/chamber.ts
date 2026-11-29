@@ -1,12 +1,12 @@
 // Chamber geometry, static Physics2D walls, coordinate clamping, Camera2D shake, and HitStop.
 
 import { PHYSICS_CONSTANTS } from '../domain/constants'
-import { TE_THEME } from './theme'
+import { TE_LAYOUT, TE_THEME } from './theme'
 import type { ChamberBounds } from './types'
 
-const TOP_HUD_MARGIN_PX = 142
-const BOTTOM_DOCK_MARGIN_PX = 132
-const SIDE_MARGIN_PX = 16
+const TOP_HUD_MARGIN_PX = 168
+const BOTTOM_DOCK_MARGIN_PX = 146
+const SIDE_MARGIN_PX = TE_LAYOUT.hudSideInset
 const WALL_THICKNESS_PX = 120
 
 // Extra inner padding so Text2D name labels (below the orb) and glow sprites stay inside the blue frame.

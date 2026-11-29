@@ -54,7 +54,12 @@ export class TouchInputController {
   private readonly bounds: ChamberBounds
   private readonly getBodies: () => ColliderBody[]
   private readonly onVibrate: (style: 'tick' | 'light' | 'medium') => void
-  private readonly onDragRelease?: (body: ColliderBody, worldX: number, worldY: number) => boolean
+  private readonly onDragRelease?: (
+    body: ColliderBody,
+    worldX: number,
+    worldY: number,
+    releaseSpeed: number,
+  ) => boolean
   private readonly onDebugTouch?: (info: {
     worldX: number
     worldY: number
@@ -73,7 +78,12 @@ export class TouchInputController {
     bounds: ChamberBounds
     getBodies: () => ColliderBody[]
     onVibrate: (style: 'tick' | 'light' | 'medium') => void
-    onDragRelease?: (body: ColliderBody, worldX: number, worldY: number) => boolean
+    onDragRelease?: (
+      body: ColliderBody,
+      worldX: number,
+      worldY: number,
+      releaseSpeed: number,
+    ) => boolean
     onDebugTouch?: (info: {
       worldX: number
       worldY: number
@@ -282,10 +292,12 @@ export class TouchInputController {
         }
         const releaseX = active.targetX
         const releaseY = active.targetY
+        const [sampleVx, sampleVy] = this.computeThrowSampleVelocity(active.samples)
+        const releaseSpeed = Math.hypot(sampleVx, sampleVy)
         this.releaseBodyState(b)
         this.reconcileDampenedNeighbors(bodies)
         if (!b.inPlasma) {
-          if (this.onDragRelease?.(b, releaseX, releaseY)) return
+          if (this.onDragRelease?.(b, releaseX, releaseY, releaseSpeed)) return
           this.applyThrowVelocity(b, active.samples)
         }
       },
@@ -367,9 +379,8 @@ export class TouchInputController {
     }
   }
 
-  private applyThrowVelocity(body: ColliderBody, samples: DragSample[]): void {
-    const phys = body.root.get(Physics2D)
-    if (!phys || samples.length < 2) return
+  private computeThrowSampleVelocity(samples: DragSample[]): [number, number] {
+    if (samples.length < 2) return [0, 0]
 
     const latest = samples[samples.length - 1]
     // Find a sample ~40-110ms before release for stable flick velocity.
@@ -380,8 +391,14 @@ export class TouchInputController {
     }
 
     const dtSec = Math.max(0.016, (latest.timeMs - base.timeMs) / 1000)
-    let vx = (latest.x - base.x) / dtSec
-    let vy = (latest.y - base.y) / dtSec
+    return [(latest.x - base.x) / dtSec, (latest.y - base.y) / dtSec]
+  }
+
+  private applyThrowVelocity(body: ColliderBody, samples: DragSample[]): void {
+    const phys = body.root.get(Physics2D)
+    if (!phys || samples.length < 2) return
+
+    let [vx, vy] = this.computeThrowSampleVelocity(samples)
 
     const speed = Math.sqrt(vx * vx + vy * vy)
     if (speed >= AIM_ASSIST_MIN_SPEED) {

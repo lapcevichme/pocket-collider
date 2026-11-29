@@ -16,7 +16,7 @@ import {
   type ProgressionSnapshot,
   type SeedGraphData,
 } from '../domain/index'
-import { TE_THEME } from './theme'
+import { TE_LAYOUT, TE_MOTION, TE_THEME, withModalSafeArea } from './theme'
 
 const CONDITION_LABELS_RU: Record<Condition, string> = {
   gentle: 'мягко',
@@ -117,74 +117,38 @@ export function createCodexModal(
     }
   }
 
-  const elementsTabBtn = UIButton(
-    UIText('Элементы').style({
-      fontSize: 11,
-      fontWeight: 'bold',
-      textWrap: 'nowrap',
-      color: () => (activeTab.value === 'elements' ? TE_THEME.text.onSignal : TE_THEME.text.secondary),
-    }),
-  )
-    .named('codex_tab_elements')
-    .style({
-      backgroundColor: () =>
-        activeTab.value === 'elements' ? TE_THEME.accent.signal : TE_THEME.bg.surface,
-      borderWidth: 1,
-      borderColor: () =>
-        activeTab.value === 'elements' ? TE_THEME.accent.signal : TE_THEME.border.hairline,
-      paddingHorizontal: 8,
-      paddingVertical: 7,
-      borderRadius: TE_THEME.radius.md,
-      flexGrow: 1,
-      justifyContent: 'center',
-    })
-    .onClick(() => switchTab('elements'))
+  const createCodexTabButton = (
+    tab: CodexTab,
+    label: string | (() => string),
+    name: string,
+  ): UIButton =>
+    UIButton(
+      UIText(label).style({
+        fontSize: 11,
+        fontWeight: 'bold',
+        textWrap: 'nowrap',
+        color: () => (activeTab.value === tab ? TE_THEME.text.onSignal : TE_THEME.text.secondary),
+      }),
+    )
+      .named(name)
+      .style({
+        backgroundColor: () => (activeTab.value === tab ? TE_THEME.accent.signal : TE_THEME.bg.surface),
+        borderWidth: 1,
+        borderColor: () => (activeTab.value === tab ? TE_THEME.accent.signal : TE_THEME.border.hairline),
+        paddingHorizontal: 8,
+        paddingVertical: 8,
+        minHeight: TE_LAYOUT.minTouchHeight,
+        borderRadius: TE_THEME.radius.md,
+        flexGrow: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
+        $pressed: TE_MOTION.pressed,
+      })
+      .onClick(() => switchTab(tab))
 
-  const formulasTabBtn = UIButton(
-    UIText('Формулы').style({
-      fontSize: 11,
-      fontWeight: 'bold',
-      textWrap: 'nowrap',
-      color: () => (activeTab.value === 'formulas' ? TE_THEME.text.onSignal : TE_THEME.text.secondary),
-    }),
-  )
-    .named('codex_tab_formulas')
-    .style({
-      backgroundColor: () =>
-        activeTab.value === 'formulas' ? TE_THEME.accent.signal : TE_THEME.bg.surface,
-      borderWidth: 1,
-      borderColor: () =>
-        activeTab.value === 'formulas' ? TE_THEME.accent.signal : TE_THEME.border.hairline,
-      paddingHorizontal: 8,
-      paddingVertical: 7,
-      borderRadius: TE_THEME.radius.md,
-      flexGrow: 1,
-      justifyContent: 'center',
-    })
-    .onClick(() => switchTab('formulas'))
-
-  const artifactsTabBtn = UIButton(
-    UIText(artifactsTabText).style({
-      fontSize: 11,
-      fontWeight: 'bold',
-      textWrap: 'nowrap',
-      color: () => (activeTab.value === 'artifacts' ? TE_THEME.text.onSignal : TE_THEME.text.secondary),
-    }),
-  )
-    .named('codex_tab_artifacts')
-    .style({
-      backgroundColor: () =>
-        activeTab.value === 'artifacts' ? TE_THEME.accent.signal : TE_THEME.bg.surface,
-      borderWidth: 1,
-      borderColor: () =>
-        activeTab.value === 'artifacts' ? TE_THEME.accent.signal : TE_THEME.border.hairline,
-      paddingHorizontal: 8,
-      paddingVertical: 7,
-      borderRadius: TE_THEME.radius.md,
-      flexGrow: 1,
-      justifyContent: 'center',
-    })
-    .onClick(() => switchTab('artifacts'))
+  const elementsTabBtn = createCodexTabButton('elements', 'Элементы', 'codex_tab_elements')
+  const formulasTabBtn = createCodexTabButton('formulas', 'Формулы', 'codex_tab_formulas')
+  const artifactsTabBtn = createCodexTabButton('artifacts', artifactsTabText, 'codex_tab_artifacts')
 
   const questSummary = UIColumn(() => {
     const snap = snapshotSig.value
@@ -295,12 +259,13 @@ export function createCodexModal(
           justifyContent: 'flex-start',
           alignItems: 'center',
           gap: 10,
+          minHeight: TE_LAYOUT.minTouchHeight,
           backgroundColor: isIsotope ? TE_THEME.bg.panelSubtle : TE_THEME.bg.surface,
           padding: 9,
           borderRadius: TE_THEME.radius.md,
           borderWidth: 1,
           borderColor: isIsotope ? TE_THEME.border.hairline : el.color_primary,
-          $pressed: { opacity: 0.78 },
+          $pressed: TE_MOTION.pressed,
         })
         .onClick(() => {
           if (!callbacks?.onSpawnElement) return
@@ -552,9 +517,13 @@ export function createCodexModal(
       backgroundColor: TE_THEME.bg.surfaceElevated,
       borderWidth: 1,
       borderColor: TE_THEME.border.strong,
-      padding: 10,
+      minHeight: TE_LAYOUT.minTouchHeight,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
       borderRadius: TE_THEME.radius.md,
       justifyContent: 'center',
+      alignItems: 'center',
+      $pressed: TE_MOTION.pressed,
     })
     .onClick(() => {
       spawnHintSig.value = null
@@ -587,17 +556,20 @@ export function createCodexModal(
     spawnHintText,
     closeBtn,
   )
-    .style({
-      left: 16,
-      right: 16,
-      maxHeight: '90%',
-      padding: 14,
-      gap: 8,
-      borderRadius: TE_THEME.radius.modal,
-      backgroundColor: TE_THEME.bg.modal,
-      borderWidth: 1,
-      borderColor: TE_THEME.border.strong,
-    })
+    .style(
+      withModalSafeArea({
+        left: 16,
+        right: 16,
+        maxHeight: '86%',
+        padding: 14,
+        gap: 8,
+        borderRadius: TE_THEME.radius.modal,
+        backgroundColor: TE_THEME.bg.modal,
+        borderWidth: 1,
+        borderColor: TE_THEME.border.strong,
+      }),
+    )
+    .transition(TE_MOTION.modalTransition)
     .onDismiss(() => {
       spawnHintSig.value = null
       modal.hide()
@@ -651,9 +623,12 @@ export function createCollapseModal(callbacks: {
     .named('btn_collapse_share')
     .style({
       backgroundColor: TE_THEME.accent.signal,
+      minHeight: TE_LAYOUT.minTouchHeight,
       padding: 12,
       borderRadius: TE_THEME.radius.md,
       justifyContent: 'center',
+      alignItems: 'center',
+      $pressed: TE_MOTION.pressed,
     })
     .onClick(() => {
       const res = resultSig.value
@@ -674,9 +649,12 @@ export function createCollapseModal(callbacks: {
       backgroundColor: TE_THEME.accent.amber,
       borderWidth: 1,
       borderColor: TE_THEME.accent.amber,
+      minHeight: TE_LAYOUT.minTouchHeight,
       padding: 12,
       borderRadius: TE_THEME.radius.md,
       justifyContent: 'center',
+      alignItems: 'center',
+      $pressed: TE_MOTION.pressed,
     })
     .onClick(() => {
       triggerSandbox()
@@ -742,18 +720,24 @@ export function createCollapseModal(callbacks: {
     }),
     shareBtn,
     sandboxBtn,
-  ).style({
-    left: 20,
-    right: 20,
-    padding: 18,
-    gap: 12,
-    borderRadius: TE_THEME.radius.modal,
-    backgroundColor: TE_THEME.bg.modal,
-    borderWidth: 1,
-    borderColor: TE_THEME.border.strong,
-  }).onDismiss(() => {
-    triggerSandbox()
-  })
+  )
+    .style(
+      withModalSafeArea({
+        left: 20,
+        right: 20,
+        maxHeight: '86%',
+        padding: 18,
+        gap: 12,
+        borderRadius: TE_THEME.radius.modal,
+        backgroundColor: TE_THEME.bg.modal,
+        borderWidth: 1,
+        borderColor: TE_THEME.border.strong,
+      }),
+    )
+    .transition(TE_MOTION.modalTransition)
+    .onDismiss(() => {
+      triggerSandbox()
+    })
 
   return {
     modal,

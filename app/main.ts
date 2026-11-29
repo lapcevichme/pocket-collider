@@ -13,7 +13,7 @@ import { AudioManager } from './src/runtime/audio'
 import { computeChamberBounds, createChamberWalls } from './src/runtime/chamber'
 import { ColliderGameSystem } from './src/runtime/colliderGame'
 import { MotionController } from './src/runtime/motion'
-import { TE_THEME } from './src/runtime/theme'
+import { TE_LAYOUT, TE_THEME } from './src/runtime/theme'
 import type { FontSet, SpriteAtlas } from './src/runtime/types'
 
 const BACKEND_API_URL: string | null = 'https://collider-api-production.up.railway.app/api/v1'
@@ -69,6 +69,19 @@ async function main(): Promise<void> {
   Physics2D.configure({
     gravity: [0, -PHYSICS_CONSTANTS.BASE_DRIFT_G * 980],
     subSteps: PHYSICS_CONSTANTS.PHYSICS_SUB_STEPS,
+  })
+
+  theme({
+    'comfort-top': TE_LAYOUT.comfortTop,
+    'comfort-bottom': TE_LAYOUT.comfortBottom,
+    'comfort-left': TE_LAYOUT.comfortSide,
+    'comfort-right': TE_LAYOUT.comfortSide,
+    bg: TE_THEME.bg.scene,
+    surface: TE_THEME.bg.surface,
+    border: TE_THEME.border.hairline,
+    text: TE_THEME.text.primary,
+    textMuted: TE_THEME.text.secondary,
+    accent: TE_THEME.accent.signal,
   })
 
   const scene = new Scene2D({

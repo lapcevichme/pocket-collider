@@ -14,7 +14,7 @@ import {
   type PenaltyScenarioDef,
   type SeedGraphData,
 } from '../domain/index'
-import { TE_THEME } from './theme'
+import { TE_LAYOUT, TE_MOTION, TE_THEME, withModalSafeArea } from './theme'
 
 export function formatPatienceLamps(
   patience: number,
@@ -399,12 +399,14 @@ export function createJudgeModal(callbacks: {
     .named('btn_judge_share')
     .style({
       backgroundColor: TE_THEME.accent.signal,
-      paddingHorizontal: 10,
+      minHeight: TE_LAYOUT.minTouchHeight,
+      paddingHorizontal: 12,
       paddingVertical: 11,
       borderRadius: TE_THEME.radius.md,
       justifyContent: 'center',
       alignItems: 'center',
       flexShrink: 0,
+      $pressed: TE_MOTION.pressed,
     })
     .onClick(() => {
       const order = orderSig.value
@@ -426,7 +428,8 @@ export function createJudgeModal(callbacks: {
     .named('btn_judge_next')
     .style({
       backgroundColor: primaryButtonBg,
-      paddingHorizontal: 10,
+      minHeight: TE_LAYOUT.minTouchHeight,
+      paddingHorizontal: 12,
       paddingVertical: 11,
       borderRadius: TE_THEME.radius.md,
       justifyContent: 'center',
@@ -434,6 +437,7 @@ export function createJudgeModal(callbacks: {
       flexGrow: 1,
       flexShrink: 1,
       minWidth: 0,
+      $pressed: TE_MOTION.pressed,
     })
     .onClick(() => {
       const attempt = attemptSig.value
@@ -486,17 +490,20 @@ export function createJudgeModal(callbacks: {
     verdictCard,
     actionRow,
   )
-    .style({
-      left: 18,
-      right: 18,
-      maxHeight: '90%',
-      padding: 16,
-      gap: 10,
-      borderRadius: TE_THEME.radius.modal,
-      backgroundColor: TE_THEME.bg.modal,
-      borderWidth: 1,
-      borderColor: TE_THEME.border.strong,
-    })
+    .style(
+      withModalSafeArea({
+        left: 18,
+        right: 18,
+        maxHeight: '86%',
+        padding: 16,
+        gap: 10,
+        borderRadius: TE_THEME.radius.modal,
+        backgroundColor: TE_THEME.bg.modal,
+        borderWidth: 1,
+        borderColor: TE_THEME.border.strong,
+      }),
+    )
+    .transition(TE_MOTION.modalTransition)
     .onDismiss(() => {
       if (loadingSig.value) return
       const attempt = attemptSig.value
@@ -633,12 +640,13 @@ export function createMutatorModal(callbacks: {
           justifyContent: 'flex-start',
           alignItems: 'center',
           gap: 10,
+          minHeight: TE_LAYOUT.minTouchHeight,
           backgroundColor: TE_THEME.bg.surface,
           borderWidth: 1.5,
           borderColor: mut.accentColor,
           padding: 10,
           borderRadius: TE_THEME.radius.md,
-          $pressed: { opacity: 0.78 },
+          $pressed: TE_MOTION.pressed,
         })
         .onClick(() => {
           modal.hide()
@@ -661,17 +669,20 @@ export function createMutatorModal(callbacks: {
     }),
     cardsColumn,
   )
-    .style({
-      left: 18,
-      right: 18,
-      maxHeight: '90%',
-      padding: 16,
-      gap: 10,
-      borderRadius: TE_THEME.radius.modal,
-      backgroundColor: TE_THEME.bg.modal,
-      borderWidth: 1,
-      borderColor: TE_THEME.border.strong,
-    })
+    .style(
+      withModalSafeArea({
+        left: 18,
+        right: 18,
+        maxHeight: '86%',
+        padding: 16,
+        gap: 10,
+        borderRadius: TE_THEME.radius.modal,
+        backgroundColor: TE_THEME.bg.modal,
+        borderWidth: 1,
+        borderColor: TE_THEME.border.strong,
+      }),
+    )
+    .transition(TE_MOTION.modalTransition)
     .onDismiss(() => {
       modal.hide()
       callbacks.onSkip?.()

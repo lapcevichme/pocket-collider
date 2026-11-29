@@ -3,7 +3,7 @@
 // so the app triggers zero permission prompts during the first 30 seconds at startup.
 
 import type { ElementDef, ReactionTransport } from '../domain/index'
-import { TE_THEME } from './theme'
+import { TE_LAYOUT, TE_MOTION, TE_THEME, withModalSafeArea } from './theme'
 
 export interface ScanCompletePayload {
   element: ElementDef
@@ -366,15 +366,15 @@ export function createScannerModal(options: {
   )
     .named('scanner_close')
     .style({
-      width: 32,
-      height: 32,
+      minWidth: TE_LAYOUT.minTouchHeight,
+      minHeight: TE_LAYOUT.minTouchHeight,
       backgroundColor: TE_THEME.bg.surfaceElevated,
       borderWidth: 1,
       borderColor: TE_THEME.border.strong,
       borderRadius: TE_THEME.radius.sm,
       justifyContent: 'center',
       alignItems: 'center',
-      $pressed: { opacity: 0.72 },
+      $pressed: TE_MOTION.pressed,
     })
     .onClick(() => {
       close()
@@ -434,14 +434,15 @@ export function createScannerModal(options: {
     .named('btn_scanner_capture')
     .style({
       flexGrow: 1,
-      height: 44,
+      minHeight: TE_LAYOUT.minTouchHeight,
+      height: TE_LAYOUT.minTouchHeight,
       backgroundColor: TE_THEME.accent.signal,
       borderRadius: TE_THEME.radius.md,
       justifyContent: 'center',
       alignItems: 'center',
       opacity: () => (canUseShutter() ? 1 : 0.42),
       pointerEvents: () => (canUseShutter() ? 'all' : 'none'),
-      $pressed: { opacity: 0.78 },
+      $pressed: TE_MOTION.pressed,
     })
     .onClick(() => {
       void handleCapture()
@@ -456,7 +457,8 @@ export function createScannerModal(options: {
     .named('btn_scanner_flip')
     .style({
       width: 52,
-      height: 44,
+      minHeight: TE_LAYOUT.minTouchHeight,
+      height: TE_LAYOUT.minTouchHeight,
       backgroundColor: TE_THEME.bg.surfaceElevated,
       borderWidth: 1,
       borderColor: TE_THEME.border.strong,
@@ -465,7 +467,7 @@ export function createScannerModal(options: {
       alignItems: 'center',
       opacity: () => (canFlipCamera() ? 1 : 0.42),
       pointerEvents: () => (canFlipCamera() ? 'all' : 'none'),
-      $pressed: { opacity: 0.75 },
+      $pressed: TE_MOTION.pressed,
     })
     .onClick(() => {
       void handleFlip()
@@ -481,7 +483,7 @@ export function createScannerModal(options: {
     .named('btn_scanner_gallery')
     .style({
       flexGrow: 1,
-      height: 40,
+      minHeight: TE_LAYOUT.minTouchHeight,
       backgroundColor: TE_THEME.bg.surface,
       borderWidth: 1,
       borderColor: TE_THEME.border.strong,
@@ -490,7 +492,7 @@ export function createScannerModal(options: {
       alignItems: 'center',
       opacity: () => (scanningSig.value ? 0.45 : 1),
       pointerEvents: () => (scanningSig.value ? 'none' : 'all'),
-      $pressed: { opacity: 0.75 },
+      $pressed: TE_MOTION.pressed,
     })
     .onClick(() => {
       void handleGallery()
@@ -506,7 +508,7 @@ export function createScannerModal(options: {
     .named('btn_scanner_desk')
     .style({
       flexGrow: 1,
-      height: 40,
+      minHeight: TE_LAYOUT.minTouchHeight,
       backgroundColor: TE_THEME.bg.surface,
       borderWidth: 1,
       borderColor: TE_THEME.accent.amber,
@@ -515,7 +517,7 @@ export function createScannerModal(options: {
       alignItems: 'center',
       opacity: () => (scanningSig.value ? 0.45 : 1),
       pointerEvents: () => (scanningSig.value ? 'none' : 'all'),
-      $pressed: { opacity: 0.75 },
+      $pressed: TE_MOTION.pressed,
     })
     .onClick(handleDeskPick)
 
@@ -536,17 +538,20 @@ export function createScannerModal(options: {
     primaryControlsRow,
     secondaryControlsRow,
   )
-    .style({
-      left: 16,
-      right: 16,
-      maxHeight: '90%',
-      padding: 12,
-      gap: 8,
-      borderRadius: TE_THEME.radius.modal,
-      backgroundColor: TE_THEME.bg.modal,
-      borderWidth: 1,
-      borderColor: TE_THEME.border.strong,
-    })
+    .style(
+      withModalSafeArea({
+        left: 16,
+        right: 16,
+        maxHeight: '86%',
+        padding: 12,
+        gap: 8,
+        borderRadius: TE_THEME.radius.modal,
+        backgroundColor: TE_THEME.bg.modal,
+        borderWidth: 1,
+        borderColor: TE_THEME.border.strong,
+      }),
+    )
+    .transition(TE_MOTION.modalTransition)
     .onDismiss(() => {
       close()
       options.onClose?.()
