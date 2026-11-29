@@ -14,6 +14,7 @@ import {
   getMutatorById,
   getOnboardingGoal,
   getOrderById,
+  getOrderSoftHint,
   getPenaltyScenarioById,
   getQuestCoachStep,
   getStarterElements,
@@ -27,6 +28,7 @@ import {
   RESONANCE_RULES,
   resolvePenaltySynthesis,
   STORAGE_KEYS,
+  truncateLabel,
   type Condition,
   type ElementDef,
   type JudgeApiResponse,
@@ -44,7 +46,12 @@ import {
   type SeedGraphData,
 } from '../domain/index'
 import { AudioManager } from './audio'
-import { triggerChainSpark, updateElementBehaviors, type BehaviorCallbacks } from './behaviors'
+import {
+  ORBIT_CENTER_ANCHOR_ID,
+  triggerChainSpark,
+  updateElementBehaviors,
+  type BehaviorCallbacks,
+} from './behaviors'
 import {
   CameraShakeController,
   clampBodyToChamber,
@@ -63,7 +70,6 @@ import { MotionController } from './motion'
 import {
   createJudgeModal,
   createMutatorModal,
-  formatPatienceLamps,
   shareJudgeCard,
   type JudgeModalHandle,
   type MutatorModalHandle,
@@ -95,15 +101,17 @@ import type {
 const SHOW_DEBUG_HUD = false
 const ARC_SEGMENTS = 18
 const IDLE_HINT_COOLDOWN_MS = 4500
+const FREE_FLIGHT_MAX_SPEED = 2400
+const SLOT_MAX_RELEASE_SPEED = 340
 const VORTEX_CORE_RADIUS_PX = 190
 const VORTEX_MERGE_CONTACT_MS = 130
 const EARTH_GRAVITY_PX = 980
 const DEFAULT_BOUNCE_RESTITUTION = 0.78
-const EXPLOSIVE_BOUNCE_RESTITUTION = 0.89
-const EXPLOSIVE_BOUNCE_COOLDOWN_MS = 700
-const EXPLOSIVE_BOUNCE_SPEED_CAP = 520
-const EXPLOSIVE_BOUNCE_MIN_SPEED = 85
-const HEAVY_ANVIL_IMPACT_SPEED = 440
+const EXPLOSIVE_BOUNCE_RESTITUTION = 0.83
+const EXPLOSIVE_BOUNCE_COOLDOWN_MS = 1300
+const EXPLOSIVE_BOUNCE_SPEED_CAP = 380
+const EXPLOSIVE_BOUNCE_MIN_SPEED = 150
+const HEAVY_ANVIL_IMPACT_SPEED = 500
 const CONDITION_LABELS_RU: Record<Condition, string> = {
   gentle: 'мягко',
   impact: 'удар',
@@ -161,6 +169,13 @@ function clampVelocityVec(
   if (sq <= maxSpeed * maxSpeed) return [vx, vy]
   const scale = maxSpeed / Math.sqrt(sq)
   return [vx * scale, vy * scale]
+}
+
+function formatMutatorBadgeTag(badge: string): string {
+  const trimmed = badge.trim()
+  if (!trimmed) return ''
+  const stripped = trimmed.replace(/^[^0-9A-Za-z\u0400-\u04FF]+/, '').trim()
+  return stripped.length > 0 ? stripped : trimmed
 }
 
 export interface ColliderGameOptions {
@@ -249,6 +264,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   private modeComboUntilMs = 0
   private recentElementIds: string[] = []
   private resonance80HintCycle = -1
+  private readonly shownPhysicsWowBanners = new Set<'gravity_well' | 'orbit'>()
 
   // Reactive HUD signals
   private readonly hudQuest = signal('Квест: —')
@@ -256,7 +272,6 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   private readonly hudGoalMode = signal<'penalty' | 'collapse' | 'onboarding' | 'order'>('onboarding')
   private readonly hudGoalHeader = signal('ОНБОРДИНГ 1/4 · Мягкий синтез')
   private readonly hudGoalPrompt = signal('Вода + Земля → Грязь (держи рядом)')
-  private readonly hudGoalLamps = signal(formatPatienceLamps(JUDGE_PATIENCE.MAX_LAMPS))
   private readonly hudOrderPatience = signal<number>(JUDGE_PATIENCE.MAX_LAMPS)
   private readonly hudOnboardingStep = signal<OnboardingStepId | null>('gentle')
   private readonly hudIsScannerOrder = signal(false)
@@ -295,6 +310,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   private ventLabel: Text2D | null = null
   private deliverGatePath: Path2D | null = null
   private deliverGateLabel: Text2D | null = null
+  private deliverGateSubLabel: Text2D | null = null
   private orbitProgressPath: Path2D | null = null
   private orbitTetherPath: Path2D | null = null
   private slowProgressPath: Path2D | null = null
@@ -351,8 +367,9 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     })
     this.ventLabel.visible = false
 
-    this.deliverGatePath = Path2D.roundRect([this.bounds.width * 0.62, 24], 10, {
-      position: [centerX, innerTop - 16],
+    const [deliverX, deliverY] = this.getDeliverSlotCenter()
+    this.deliverGatePath = Path2D.roundRect([42, 92], 12, {
+      position: [deliverX, deliverY],
       fill: '#4D9E7A28',
       stroke: { width: 2, units: 'px', color: '#4D9E7AAA' },
     })
@@ -361,14 +378,25 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
 
     this.deliverGateLabel = new Text2D({
       font: this.fonts.bold,
-      text: '📤 СДАТЬ ЗАКАЗ',
-      fontSize: 10.5,
+      text: '✓',
+      fontSize: 18,
       color: TE_THEME.accent.phosphor,
       outline: { width: 0.12, color: TE_THEME.text.outline },
-      position: [centerX, innerTop - 16],
+      position: [deliverX, deliverY + 10],
       z: 4,
     })
     this.deliverGateLabel.visible = false
+
+    this.deliverGateSubLabel = new Text2D({
+      font: this.fonts.bold,
+      text: 'СДАТЬ',
+      fontSize: 8.5,
+      color: TE_THEME.accent.phosphor,
+      outline: { width: 0.12, color: TE_THEME.text.outline },
+      position: [deliverX, deliverY - 14],
+      z: 4,
+    })
+    this.deliverGateSubLabel.visible = false
 
     this.orbitTetherPath = Path2D.line([[0, 0], [1, 0]], {
       width: 1.8,
@@ -409,6 +437,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       this.ventLabel,
       this.deliverGatePath,
       this.deliverGateLabel,
+      this.deliverGateSubLabel,
       this.orbitTetherPath,
       this.orbitProgressPath,
       this.slowProgressPath,
@@ -479,6 +508,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       this.ventLabel,
       this.deliverGatePath,
       this.deliverGateLabel,
+      this.deliverGateSubLabel,
       this.orbitProgressPath,
       this.orbitTetherPath,
       this.slowProgressPath,
@@ -497,6 +527,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.ventLabel = null
     this.deliverGatePath = null
     this.deliverGateLabel = null
+    this.deliverGateSubLabel = null
     this.orbitProgressPath = null
     this.orbitTetherPath = null
     this.slowProgressPath = null
@@ -660,7 +691,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     const activeId = this.progression.getState().activeMutatorId
     const mutator = getMutatorById(activeId)
     if (mutator) {
-      this.hudMutatorBadge.value = mutator.badge
+      this.hudMutatorBadge.value = formatMutatorBadgeTag(mutator.badge)
       this.hudMutatorColor.value = mutator.accentColor
     } else {
       this.hudMutatorBadge.value = ''
@@ -674,11 +705,13 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       const phys = body.root.get(Physics2D)
       if (phys) {
         phys.bounce = bounce
+        const vel = phys.velocity
+        phys.velocity = [vel.x * 0.45, vel.y * 0.45]
       }
     }
 
     if (activeId === 'hyper_magnet') {
-      this.input.setSingularityMultipliers(2.0, 1.6)
+      this.input.setSingularityMultipliers(1.35, 1.25)
     } else {
       this.input.setSingularityMultipliers(1.0, 1.0)
     }
@@ -693,12 +726,12 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
 
     const activeId = this.progression.getState().activeMutatorId
     if (activeId === 'antigravity') {
-      const shifted = rawGy + (0.26 + PHYSICS_CONSTANTS.BASE_DRIFT_G) * EARTH_GRAVITY_PX
-      return [rawGx, Math.max(-320, Math.min(420, shifted))]
+      const shifted = rawGy + (0.09 + PHYSICS_CONSTANTS.BASE_DRIFT_G) * EARTH_GRAVITY_PX
+      return [rawGx, Math.max(-180, Math.min(160, shifted))]
     }
     if (activeId === 'heavy_anvil') {
-      const scaled = rawGy * 2.2
-      return [rawGx, Math.max(-720, Math.min(320, scaled))]
+      const scaled = rawGy * 1.45
+      return [rawGx, Math.max(-380, Math.min(220, scaled))]
     }
     return [rawGx, rawGy]
   }
@@ -729,6 +762,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     if (this.ventLabel) this.ventLabel.visible = false
     if (this.deliverGatePath) this.deliverGatePath.visible = false
     if (this.deliverGateLabel) this.deliverGateLabel.visible = false
+    if (this.deliverGateSubLabel) this.deliverGateSubLabel.visible = false
     if (this.orbitTetherPath) this.orbitTetherPath.visible = false
     if (this.orbitProgressPath) this.orbitProgressPath.visible = false
     if (this.slowProgressPath) this.slowProgressPath.visible = false
@@ -959,7 +993,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     }
     const order = this.resolveActiveOrder(snap)
     this.vibrate('tick')
-    this.showBanner(`📻 ${order.caller}: ${order.prompt}`, TE_MOTION.bannerDurationMs)
+    this.showBanner(getOrderSoftHint(order), TE_MOTION.bannerImportantDurationMs)
   }
 
   private refreshHudFromProgression(): void {
@@ -977,7 +1011,6 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       this.hudGoalMode.value = 'penalty'
       this.hudGoalHeader.value = '🚨 НАКАЗАНИЕ · СЛОЖИ, КТО ТЫ!'
       this.hudGoalPrompt.value = `${penaltyScenario.promptHint} → ${penaltyScenario.result.name}`
-      this.hudGoalLamps.value = formatPatienceLamps(0)
       this.hudOrderPatience.value = 0
       this.hudOnboardingStep.value = null
       this.hudIsScannerOrder.value = false
@@ -985,7 +1018,6 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       this.hudGoalMode.value = 'collapse'
       this.hudGoalHeader.value = '⚡ РЕЗОНАНС 100% · ВЫКУЙ АРТЕФАКТ И МУТАТОР!'
       this.hudGoalPrompt.value = ''
-      this.hudGoalLamps.value = formatPatienceLamps(JUDGE_PATIENCE.MAX_LAMPS)
       this.hudOrderPatience.value = JUDGE_PATIENCE.MAX_LAMPS
       this.hudOnboardingStep.value = null
       this.hudIsScannerOrder.value = false
@@ -995,17 +1027,15 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         this.hudGoalMode.value = 'onboarding'
         this.hudGoalHeader.value = `ОНБОРДИНГ ${onboarding.stepNumber}/${onboarding.totalSteps} · ${onboarding.title}`
         this.hudGoalPrompt.value = onboarding.shortPrompt
-        this.hudGoalLamps.value = formatPatienceLamps(JUDGE_PATIENCE.MAX_LAMPS)
         this.hudOrderPatience.value = JUDGE_PATIENCE.MAX_LAMPS
         this.hudOnboardingStep.value = onboarding.stepId
         this.hudIsScannerOrder.value = false
       } else {
         const order = this.resolveActiveOrder(snap)
         this.hudGoalMode.value = 'order'
-        this.hudGoalHeader.value = `📻 ${order.caller}`
+        this.hudGoalHeader.value = `ЗАКАЗ · ${order.caller.toUpperCase()}`
         this.hudGoalPrompt.value = order.shortPrompt
         this.hudOrderPatience.value = snap.orderPatience
-        this.hudGoalLamps.value = formatPatienceLamps(snap.orderPatience)
         this.hudOnboardingStep.value = null
         this.hudIsScannerOrder.value = Boolean(order.isScannerOrder)
       }
@@ -1023,7 +1053,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
 
     const mutator = getMutatorById(snap.activeMutatorId)
     if (mutator) {
-      this.hudMutatorBadge.value = mutator.badge
+      this.hudMutatorBadge.value = formatMutatorBadgeTag(mutator.badge)
       this.hudMutatorColor.value = mutator.accentColor
     } else {
       this.hudMutatorBadge.value = ''
@@ -1061,39 +1091,6 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.vibrate('tick')
     const order = this.resolveActiveOrder(nextSnap)
     this.showBanner(`Новый заказ: ${order.shortPrompt}`, 1800)
-  }
-
-  private pickSubmissionCandidate(): ColliderBody | null {
-    let best: ColliderBody | null = null
-    let bestTs = -1
-    for (const body of this.bodies) {
-      if (body.inPlasma) continue
-      const ts = Math.max(body.lastTouchedAtMs, body.bornAtMs)
-      if (ts >= bestTs) {
-        bestTs = ts
-        best = body
-      }
-    }
-    return best
-  }
-
-  private handleSubmitButton(): void {
-    if (
-      this.collapse.isActive() ||
-      this.judgeInFlight ||
-      this.isPenaltyActive() ||
-      !this.isOnboardingComplete()
-    ) {
-      return
-    }
-    const candidate = this.pickSubmissionCandidate()
-    if (!candidate) {
-      this.vibrate('tick')
-      this.showBanner('В колбе нет элементов — выпусти шар из дока!', 2000)
-      return
-    }
-    const pos = candidate.root.position
-    this.submitBodyToOrder(candidate, pos.x, pos.y, true)
   }
 
   private submitBodyToOrder(
@@ -1335,9 +1332,20 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     return [innerRight - 25, centerY]
   }
 
+  private getDeliverSlotCenter(): [number, number] {
+    const innerLeft = this.bounds.left + this.bounds.innerSidePad
+    const centerY = (this.bounds.top + this.bounds.bottom) * 0.5
+    return [innerLeft + 25, centerY]
+  }
+
   private isPointInVentZone(worldX: number, worldY: number): boolean {
     const [ventX, ventY] = this.getVentSlotCenter()
     return Math.abs(worldX - ventX) <= 38 && Math.abs(worldY - ventY) <= 56
+  }
+
+  private isPointInDeliverZone(worldX: number, worldY: number): boolean {
+    const [deliverX, deliverY] = this.getDeliverSlotCenter()
+    return Math.abs(worldX - deliverX) <= 38 && Math.abs(worldY - deliverY) <= 56
   }
 
   private handleDragRelease(
@@ -1347,12 +1355,10 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     releaseSpeed: number,
   ): boolean {
     if (body.inPlasma) return false
-    const deliverTriggerY = this.bounds.top - this.bounds.innerTopPad - 48
-    const VENT_MAX_RELEASE_SPEED = 340
 
     // Protect the 2 penalty elements from accidental venting or submission during "Сложи, кто ты".
     if (this.isPenaltyActive()) {
-      if (this.isPointInVentZone(worldX, worldY) || worldY >= deliverTriggerY) {
+      if (this.isPointInVentZone(worldX, worldY) || this.isPointInDeliverZone(worldX, worldY)) {
         this.vibrate('tick')
         this.showBanner('Нельзя выкинуть — соедини оба элемента!', 1800)
       }
@@ -1360,17 +1366,18 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     }
 
     if (
-      worldY >= deliverTriggerY &&
+      this.isPointInDeliverZone(worldX, worldY) &&
+      releaseSpeed < SLOT_MAX_RELEASE_SPEED &&
       !this.judgeInFlight &&
       !this.collapse.isActive() &&
       this.isOnboardingComplete()
     ) {
       const pos = body.root.position
-      this.submitBodyToOrder(body, worldX, pos.y, true)
+      this.submitBodyToOrder(body, pos.x, pos.y, true)
       return true
     }
 
-    if (this.isPointInVentZone(worldX, worldY) && releaseSpeed < VENT_MAX_RELEASE_SPEED) {
+    if (this.isPointInVentZone(worldX, worldY) && releaseSpeed < SLOT_MAX_RELEASE_SPEED) {
       const pos = body.root.position
       this.destroyBody(body)
       this.spawnShockwave(pos.x, pos.y, '#D946EF', body.radius, 2.6, 220)
@@ -1446,7 +1453,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
 
     const nameLabel = new Text2D({
       font: this.fonts.regular,
-      text: el.name,
+      text: truncateLabel(el.name, 22),
       fontSize: 11,
       color: TE_THEME.text.primary,
       outline: { width: 0.12, color: TE_THEME.text.outline },
@@ -1772,26 +1779,6 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       return
     }
 
-    if (activeMutator === 'explosive_bounce' && relSpeed >= 70) {
-      const tryQueueBoost = (body: ColliderBody, vx: number, vy: number): void => {
-        if (
-          body.isDragging ||
-          body.inPlasma ||
-          this.pendingBounceBoosts.includes(body) ||
-          nowMs - body.lastBounceBoostAtMs < EXPLOSIVE_BOUNCE_COOLDOWN_MS
-        ) {
-          return
-        }
-        const speed = Math.hypot(vx, vy)
-        if (speed < EXPLOSIVE_BOUNCE_MIN_SPEED || speed >= EXPLOSIVE_BOUNCE_SPEED_CAP) {
-          return
-        }
-        this.pendingBounceBoosts.push(body)
-      }
-      tryQueueBoost(bodyA, va.x, va.y)
-      tryQueueBoost(bodyB, vb.x, vb.y)
-    }
-
     // Idle bounce feedback: soft spark + tick + clink + clear onboarding hint in first 30 seconds.
     if (relSpeed >= 70) {
       this.spawnShockwave(midX, midY, '#94A3B8', 8, 1.8, 160)
@@ -2082,6 +2069,13 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     }
     this.lastSynthCondition = plasma.condition
 
+    const resultBehavior = result.element.behavior
+    const hadBehaviorBefore =
+      (resultBehavior === 'gravity_well' || resultBehavior === 'orbit') &&
+      Object.values(this.progression.getState().discoveredElements).some(
+        (el) => el.behavior === resultBehavior,
+      )
+
     const update = this.progression.recordDiscovery(result, aEl, bEl)
     this.recordRecentElement(result.element)
     this.persistProgression()
@@ -2122,6 +2116,20 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       this.audio.playSfx('discover')
       this.showBanner(
         `✅ Шаг ${prevOnboarding.stepNumber}/4 → ${nextOnboarding.title}: ${nextOnboarding.shortPrompt}`,
+        TE_MOTION.bannerImportantDurationMs,
+      )
+    } else if (
+      (result.element.behavior === 'gravity_well' || result.element.behavior === 'orbit') &&
+      !hadBehaviorBefore &&
+      !this.shownPhysicsWowBanners.has(result.element.behavior)
+    ) {
+      this.shownPhysicsWowBanners.add(result.element.behavior)
+      this.vibrate('success')
+      this.audio.playSfx('discover')
+      this.showBanner(
+        result.element.behavior === 'gravity_well'
+          ? '◎ Грави-ядро притягивает шары! Сделай ↻ Орбиту (Воздух+Воздух в Вихре), чтобы закрутить спутник!'
+          : '↻ Орбита запущена! Положи рядом ◎ Грави-ядро (Земля+Земля в Вихре) — шары встанут в систему!',
         TE_MOTION.bannerImportantDurationMs,
       )
     } else if (update.isNewElement) {
@@ -2315,7 +2323,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       }
 
       const isTurboVortex = this.progression.getState().activeMutatorId === 'turbo_vortex'
-      const vortexScale = isTurboVortex ? 1.6 : 1.0
+      const vortexScale = isTurboVortex ? 1.25 : 1.0
       const damp = Math.max(0, 1 - 2.6 * dt)
 
       // Apply convergent spiral-in damping + centripetal pull so bodies meet reliably at the eye.
@@ -2439,7 +2447,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         }
         const isTurboVortex = this.progression.getState().activeMutatorId === 'turbo_vortex'
         this.vortex.cooldownRemainingMs = isTurboVortex
-          ? PHYSICS_CONSTANTS.CENTRIFUGE_COOLDOWN_MS * 0.5
+          ? PHYSICS_CONSTANTS.CENTRIFUGE_COOLDOWN_MS * 0.65
           : PHYSICS_CONSTANTS.CENTRIFUGE_COOLDOWN_MS
       }
       return
@@ -2628,6 +2636,10 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     const chainChaos = this.progression.getState().activeMutatorId === 'chain_chaos'
     return {
       chainChaos,
+      chamberCenter: {
+        x: (this.bounds.left + this.bounds.right) * 0.5,
+        y: (this.bounds.top + this.bounds.bottom) * 0.5,
+      },
       onPhysicsEvent: (event) => this.emitPhysicsEvent(event),
       onDetonateBody: (body) => {
         const pos = body.root.position
@@ -2781,6 +2793,8 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         }
       },
       onSkip: () => {
+        this.progression.setActiveMutator(null)
+        this.persistProgression()
         this.resetChamber()
         this.syncActiveMutatorModifiers()
         this.refreshHudFromProgression()
@@ -2806,7 +2820,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       },
     })
 
-    // Unified Top Goal Slot (Penalty alert / Collapse 100% CTA / Onboarding 4/4 / Quantum Orders + Patience lamps + Order #3 Cheat-Scanner CTA)
+    // Unified Top Goal Slot (Penalty alert / Collapse 100% CTA / Onboarding 4/4 / Quantum Orders + clean retry counter)
     const goalHeaderRow = UIRow(
       UIText(() => this.hudGoalHeader.value)
         .named('hud_order_caller')
@@ -2824,20 +2838,26 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
           lineClamp: 1,
           textOverflow: 'ellipsis',
         }),
-      UIText(() => this.hudGoalLamps.value)
+      UIText(() => `Попытки ${this.hudOrderPatience.value}/${JUDGE_PATIENCE.MAX_LAMPS}`)
         .named('hud_order_patience')
         .style({
-          display: () => (this.hudGoalMode.value === 'order' ? 'flex' : 'none'),
-          fontSize: 10,
+          display: () =>
+            this.hudGoalMode.value === 'order' &&
+            this.hudOrderPatience.value < JUDGE_PATIENCE.MAX_LAMPS
+              ? 'flex'
+              : 'none',
+          fontSize: 9.5,
           fontWeight: 'bold',
-          color: () => {
-            const p = this.hudOrderPatience.value
-            if (p <= 1) return TE_THEME.accent.danger
-            if (p === 2) return TE_THEME.accent.amber
-            return TE_THEME.accent.phosphor
-          },
+          color: () =>
+            this.hudOrderPatience.value <= 1 ? TE_THEME.accent.danger : TE_THEME.accent.amber,
+          backgroundColor: TE_THEME.bg.surfaceElevated,
+          borderWidth: 1,
+          borderColor: () =>
+            this.hudOrderPatience.value <= 1 ? TE_THEME.accent.danger : TE_THEME.accent.amber,
+          borderRadius: TE_THEME.radius.sm,
+          paddingHorizontal: 6,
+          paddingVertical: 2,
           flexShrink: 0,
-          letterSpacing: 1,
           textWrap: 'nowrap',
         }),
     ).style({
@@ -2856,6 +2876,8 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
           color: () =>
             this.hudGoalMode.value === 'penalty' ? TE_THEME.accent.amber : TE_THEME.text.primary,
           fontWeight: 'bold',
+          flexShrink: 1,
+          minWidth: 0,
           textWrap: 'wrap',
         }),
     )
@@ -2873,47 +2895,58 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
           if (this.hudGoalMode.value === 'onboarding' && this.hudOnboardingStep.value === 'shake') {
             return '#262013'
           }
+          if (this.hudGoalMode.value === 'order') return TE_THEME.bg.surface
           return 'transparent'
         },
         borderWidth: () =>
           this.hudGoalMode.value === 'penalty' ||
+          this.hudGoalMode.value === 'order' ||
           (this.hudGoalMode.value === 'onboarding' && this.hudOnboardingStep.value === 'shake')
             ? 1
             : 0,
-        borderColor: () =>
-          this.hudGoalMode.value === 'penalty'
-            ? TE_THEME.accent.danger
-            : TE_THEME.accent.amber,
+        borderColor: () => {
+          if (this.hudGoalMode.value === 'penalty') return TE_THEME.accent.danger
+          if (
+            (this.hudGoalMode.value === 'order' && this.hudIsScannerOrder.value) ||
+            (this.hudGoalMode.value === 'onboarding' && this.hudOnboardingStep.value === 'shake')
+          ) {
+            return TE_THEME.accent.amber
+          }
+          if (this.hudGoalMode.value === 'order') return TE_THEME.border.hairline
+          return 'transparent'
+        },
         borderRadius: TE_THEME.radius.md,
         paddingHorizontal: () =>
           this.hudGoalMode.value === 'penalty' ||
+          this.hudGoalMode.value === 'order' ||
           (this.hudGoalMode.value === 'onboarding' && this.hudOnboardingStep.value === 'shake')
-            ? 8
+            ? 9
             : 0,
         paddingVertical: () =>
           this.hudGoalMode.value === 'penalty' ||
+          this.hudGoalMode.value === 'order' ||
           (this.hudGoalMode.value === 'onboarding' && this.hudOnboardingStep.value === 'shake')
-            ? 5
+            ? 6
             : 0,
       })
       .onClick(() => this.handleGoalSlotTap())
 
     const skipOrderBtn = UIButton(
-      UIText('↻').style({
-        fontSize: 13,
-        color: TE_THEME.text.primary,
+      UIText('Другой').style({
+        fontSize: 10.5,
+        color: TE_THEME.text.secondary,
         fontWeight: 'bold',
+        textWrap: 'nowrap',
       }),
     )
       .named('btn_order_skip')
       .style({
         display: () => (this.hudGoalMode.value === 'order' ? 'flex' : 'none'),
-        minWidth: 38,
-        minHeight: 38,
-        backgroundColor: TE_THEME.bg.surface,
+        minHeight: 36,
+        backgroundColor: TE_THEME.bg.surfaceElevated,
         borderWidth: 1,
         borderColor: TE_THEME.border.strong,
-        paddingHorizontal: 8,
+        paddingHorizontal: 9,
         paddingVertical: 6,
         borderRadius: TE_THEME.radius.md,
         justifyContent: 'center',
@@ -2922,51 +2955,6 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         $pressed: TE_MOTION.pressed,
       })
       .onClick(() => this.handleSkipOrder())
-
-    const submitOrderBtn = UIButton(
-      UIText('СДАТЬ').style({
-        fontSize: 11,
-        color: TE_THEME.text.onAccent,
-        fontWeight: 'bold',
-      }),
-    )
-      .named('btn_order_submit')
-      .style({
-        display: () => (this.hudGoalMode.value === 'order' ? 'flex' : 'none'),
-        minHeight: 38,
-        backgroundColor: TE_THEME.accent.phosphor,
-        paddingHorizontal: 10,
-        paddingVertical: 7,
-        borderRadius: TE_THEME.radius.md,
-        justifyContent: 'center',
-        alignItems: 'center',
-        flexShrink: 0,
-        $pressed: TE_MOTION.pressed,
-      })
-      .onClick(() => this.handleSubmitButton())
-
-    const orderScannerCtaBtn = UIButton(
-      UIText('📷 ЧИТ-СКАНЕР · ВЗЛОМАТЬ СТОЛ').style({
-        fontSize: 11.5,
-        fontWeight: 'bold',
-        color: TE_THEME.text.onAccent,
-        textWrap: 'nowrap',
-      }),
-    )
-      .named('btn_order_cheat_scanner')
-      .style({
-        display: () =>
-          this.hudGoalMode.value === 'order' && this.hudIsScannerOrder.value ? 'flex' : 'none',
-        minHeight: TE_LAYOUT.minTouchHeight,
-        backgroundColor: TE_THEME.accent.amber,
-        paddingHorizontal: 12,
-        paddingVertical: 8,
-        borderRadius: TE_THEME.radius.md,
-        justifyContent: 'center',
-        alignItems: 'center',
-        $pressed: TE_MOTION.pressed,
-      })
-      .onClick(() => this.openScanner())
 
     const collapseCtaBtn = UIButton(
       UIText('💥 ЗАПУСТИТЬ КОЛЛАПС!').style({
@@ -2997,11 +2985,10 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.collapseCtaBtn = collapseCtaBtn
 
     const orderRadioBar = UIColumn(
-      UIRow(orderInfoBtn, skipOrderBtn, submitOrderBtn).style({
+      UIRow(orderInfoBtn, skipOrderBtn).style({
         gap: 6,
         alignItems: 'center',
       }),
-      orderScannerCtaBtn,
       collapseCtaBtn,
     ).style({
       gap: 6,
@@ -3088,17 +3075,32 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       })
       .onClick(() => this.toggleDebugHitboxes())
 
-    const mutatorBadgePill = UIText(() => this.hudMutatorBadge.value)
+    const mutatorBadgePill = UIRow(
+      UIBox().style({
+        width: 6,
+        height: 6,
+        borderRadius: TE_THEME.radius.pill,
+        backgroundColor: () => this.hudMutatorColor.value,
+        flexShrink: 0,
+      }),
+      UIText(() => this.hudMutatorBadge.value).style({
+        fontSize: 10,
+        fontWeight: 'bold',
+        color: TE_THEME.text.primary,
+        textWrap: 'nowrap',
+      }),
+    )
       .named('hud_mutator_badge')
       .style({
         display: () => (this.hudMutatorBadge.value.length > 0 ? 'flex' : 'none'),
-        fontSize: 10,
-        fontWeight: 'bold',
-        color: TE_THEME.text.onAccent,
-        backgroundColor: () => this.hudMutatorColor.value,
-        paddingHorizontal: 6,
-        paddingVertical: 2,
-        borderRadius: TE_THEME.radius.sm,
+        backgroundColor: TE_THEME.bg.surfaceElevated,
+        borderWidth: 1,
+        borderColor: () => this.hudMutatorColor.value,
+        borderRadius: TE_THEME.radius.md,
+        paddingHorizontal: 7,
+        paddingVertical: 4,
+        gap: 5,
+        alignItems: 'center',
         flexShrink: 0,
       })
 
@@ -3190,10 +3192,13 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         ).style({
           gap: 6,
           alignItems: 'center',
+          minWidth: 0,
         }),
         UIText(() => this.toastFlavor.value).style({
           fontSize: 12.5,
           color: TE_THEME.text.secondary,
+          flexShrink: 1,
+          minWidth: 0,
           textWrap: 'wrap',
         }),
       ).style({
@@ -3207,6 +3212,8 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       .named('btn_toast_dismiss')
       .style({
         alignSelf: 'stretch',
+        overflow: 'hidden',
+        minWidth: 0,
         gap: 9,
         alignItems: 'center',
         justifyContent: 'flex-start',
@@ -3257,6 +3264,8 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
           paddingHorizontal: 10,
           paddingVertical: 8,
           borderRadius: TE_THEME.radius.md,
+          flexShrink: 1,
+          minWidth: 0,
           textWrap: 'wrap',
           textAlign: 'center',
         }),
@@ -3297,6 +3306,8 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
           fontSize: 9,
           fontWeight: 'bold',
           color: TE_THEME.text.secondary,
+          width: '100%',
+          maxWidth: '100%',
           minWidth: 0,
           textWrap: 'nowrap',
           lineClamp: 1,
@@ -3309,6 +3320,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
           flexDirection: 'column',
           justifyContent: 'center',
           alignItems: 'center',
+          overflow: 'hidden',
           gap: 2,
           flexGrow: 1,
           flexBasis: 0,
@@ -3363,10 +3375,15 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         alignItems: 'center',
         justifyContent: 'center',
       }),
-      UIText(() => this.recentQuickElement.value?.name ?? '').style({
+      UIText(() => {
+        const el = this.recentQuickElement.value
+        return el ? truncateLabel(el.name, 10) : ''
+      }).style({
         fontSize: 9,
         fontWeight: 'bold',
         color: TE_THEME.text.primary,
+        width: '100%',
+        maxWidth: '100%',
         minWidth: 0,
         textWrap: 'nowrap',
         lineClamp: 1,
@@ -3380,6 +3397,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         flexDirection: 'column',
         justifyContent: 'center',
         alignItems: 'center',
+        overflow: 'hidden',
         gap: 2,
         flexGrow: 1.4,
         flexBasis: 0,
@@ -3496,10 +3514,11 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
           this.hudGoalMode.value === 'order' && this.hudIsScannerOrder.value
             ? TE_THEME.accent.amber
             : TE_THEME.bg.surfaceElevated,
-        borderWidth: 1,
+        borderWidth: () =>
+          this.hudGoalMode.value === 'order' && this.hudIsScannerOrder.value ? 2 : 1,
         borderColor: () =>
           this.hudGoalMode.value === 'order' && this.hudIsScannerOrder.value
-            ? TE_THEME.accent.amber
+            ? '#FFE082'
             : TE_THEME.border.strong,
         paddingHorizontal: 8,
         borderRadius: TE_THEME.radius.md,
@@ -3612,7 +3631,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       const vel = phys.velocity
       const speed = Math.hypot(vel.x, vel.y)
       if (speed < EXPLOSIVE_BOUNCE_MIN_SPEED || speed >= EXPLOSIVE_BOUNCE_SPEED_CAP) continue
-      const boost = Math.min(EXPLOSIVE_BOUNCE_SPEED_CAP, speed * 1.18 + 35)
+      const boost = Math.min(EXPLOSIVE_BOUNCE_SPEED_CAP, speed * 1.08 + 18)
       const scale = boost / speed
       phys.velocity = [vel.x * scale, vel.y * scale]
       phys.awake = true
@@ -3689,8 +3708,8 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.updateVortex(safeDt, nowMs)
 
     for (const body of this.bodies) {
-      if (body.inPlasma) continue
-      clampBodyVelocity(body.root)
+      if (body.inPlasma || body.isDragging) continue
+      clampBodyVelocity(body.root, FREE_FLIGHT_MAX_SPEED)
     }
   }
 
@@ -3745,7 +3764,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     // 3. Emergency tunnel rescue + visual rotation (labels stay upright) + spark glow pulse
     for (const body of this.bodies) {
       if (body.inPlasma) continue
-      clampBodyToChamber(body.root, body.radius, this.bounds)
+      clampBodyToChamber(body.root, body.radius, this.bounds, FREE_FLIGHT_MAX_SPEED, body.isDragging)
       body.visualSpinDeg = (body.visualSpinDeg + body.spinRateDegPerSec * safeDt) % 360
       body.shapeSprite.rotation = body.visualSpinDeg
 
@@ -3814,14 +3833,19 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       if (this.deliverGatePath.visible !== showDeliver) {
         this.deliverGatePath.visible = showDeliver
         this.deliverGateLabel.visible = showDeliver
+        if (this.deliverGateSubLabel) {
+          this.deliverGateSubLabel.visible = showDeliver
+        }
       }
       if (showDeliver) {
-        const deliverHoverY = this.bounds.top - this.bounds.innerTopPad - 52
         const nearDeliver = this.input
           .getDraggedBodies()
-          .some((b) => b.root.position.y >= deliverHoverY)
+          .some((b) => this.isPointInDeliverZone(b.root.position.x, b.root.position.y))
         if (nearDeliver !== this.deliverHighlighted) {
           this.deliverHighlighted = nearDeliver
+          if (nearDeliver) {
+            this.vibrate('tick')
+          }
           this.deliverGatePath.stroke = {
             width: nearDeliver ? 3 : 2,
             units: 'px',
@@ -3829,12 +3853,20 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
           }
           this.deliverGatePath.fill = nearDeliver ? '#4D9E7A66' : '#4D9E7A28'
           this.deliverGateLabel.color = nearDeliver ? TE_THEME.text.primary : TE_THEME.accent.phosphor
+          if (this.deliverGateSubLabel) {
+            this.deliverGateSubLabel.color = nearDeliver
+              ? TE_THEME.text.primary
+              : TE_THEME.accent.phosphor
+          }
         }
       } else if (this.deliverHighlighted) {
         this.deliverHighlighted = false
         this.deliverGatePath.stroke = { width: 2, units: 'px', color: '#4D9E7AAA' }
         this.deliverGatePath.fill = '#4D9E7A28'
         this.deliverGateLabel.color = TE_THEME.accent.phosphor
+        if (this.deliverGateSubLabel) {
+          this.deliverGateSubLabel.color = TE_THEME.accent.phosphor
+        }
       }
     }
 
@@ -3886,18 +3918,37 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   }
 
   private updateLiveQuestVisuals(): void {
-    let bestOrbit: ColliderBody | null = null
+    let bestQuestOrbit: ColliderBody | null = null
+    let fallbackSoloOrbit: ColliderBody | null = null
     let bestSlow: ColliderBody | null = null
+
+    const resolveOrbitTetherStart = (orbitBody: ColliderBody): [number, number] | null => {
+      if (orbitBody.orbitAnchorId === null) return null
+      if (orbitBody.orbitAnchorId === ORBIT_CENTER_ANCHOR_ID) {
+        return [
+          (this.bounds.left + this.bounds.right) * 0.5,
+          (this.bounds.top + this.bounds.bottom) * 0.5,
+        ]
+      }
+      const anchor = this.bodies.find(
+        (b) => !b.inPlasma && b.instanceId === orbitBody.orbitAnchorId,
+      )
+      if (!anchor) return null
+      const aPos = anchor.root.position
+      return [aPos.x, aPos.y]
+    }
 
     for (const body of this.bodies) {
       if (body.inPlasma) continue
-      if (
-        body.element.behavior === 'orbit' &&
-        body.orbitAnchorId !== null &&
-        body.orbitDurationSec > 0.03 &&
-        (!bestOrbit || body.orbitDurationSec > bestOrbit.orbitDurationSec)
-      ) {
-        bestOrbit = body
+      if (body.element.behavior === 'orbit' && body.orbitAnchorId !== null) {
+        if (
+          body.orbitDurationSec > 0.03 &&
+          (!bestQuestOrbit || body.orbitDurationSec > bestQuestOrbit.orbitDurationSec)
+        ) {
+          bestQuestOrbit = body
+        } else if (!fallbackSoloOrbit && resolveOrbitTetherStart(body) !== null) {
+          fallbackSoloOrbit = body
+        }
       }
       if (
         body.element.behavior === 'unstable' &&
@@ -3908,33 +3959,35 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       }
     }
 
-    const anchor =
-      bestOrbit && bestOrbit.orbitAnchorId !== null
-        ? this.bodies.find((b) => !b.inPlasma && b.instanceId === bestOrbit.orbitAnchorId)
-        : undefined
+    const bestOrbit = bestQuestOrbit ?? fallbackSoloOrbit
+    const tetherStart = bestOrbit ? resolveOrbitTetherStart(bestOrbit) : null
 
-    if (bestOrbit && anchor && this.orbitTetherPath && this.orbitProgressPath) {
-      const aPos = anchor.root.position
+    if (bestOrbit && tetherStart) {
       const bPos = bestOrbit.root.position
-      this.orbitTetherPath.visible = true
-      this.orbitTetherPath.points = [
-        [aPos.x, aPos.y],
-        [bPos.x, bPos.y],
-      ]
+      if (this.orbitTetherPath) {
+        this.orbitTetherPath.visible = true
+        this.orbitTetherPath.points = [tetherStart, [bPos.x, bPos.y]]
+      }
 
-      const progress = Math.min(
-        1,
-        bestOrbit.orbitDurationSec / RESONANCE_RULES.ORBIT_SUSTAINED_MIN_SEC,
-      )
-      const sweep = Math.max(0.18, progress * Math.PI * 2)
-      this.orbitProgressPath.visible = true
-      this.orbitProgressPath.position = [bPos.x, bPos.y]
-      this.orbitProgressPath.points = buildArcPoints(
-        bestOrbit.radius + 11,
-        Math.PI * 0.5,
-        Math.PI * 0.5 - sweep,
-        ARC_SEGMENTS,
-      )
+      if (this.orbitProgressPath) {
+        if (bestOrbit.orbitDurationSec > 0.03) {
+          const progress = Math.min(
+            1,
+            bestOrbit.orbitDurationSec / RESONANCE_RULES.ORBIT_SUSTAINED_MIN_SEC,
+          )
+          const sweep = Math.max(0.18, progress * Math.PI * 2)
+          this.orbitProgressPath.visible = true
+          this.orbitProgressPath.position = [bPos.x, bPos.y]
+          this.orbitProgressPath.points = buildArcPoints(
+            bestOrbit.radius + 11,
+            Math.PI * 0.5,
+            Math.PI * 0.5 - sweep,
+            ARC_SEGMENTS,
+          )
+        } else {
+          this.orbitProgressPath.visible = false
+        }
+      }
     } else {
       if (this.orbitTetherPath) this.orbitTetherPath.visible = false
       if (this.orbitProgressPath) this.orbitProgressPath.visible = false

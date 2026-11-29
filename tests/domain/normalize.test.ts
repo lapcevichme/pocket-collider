@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { canonicalKey, normalizeName } from '../../app/src/domain/normalize.ts'
+import { canonicalKey, normalizeName, truncateLabel } from '../../app/src/domain/normalize.ts'
 
 describe('normalizeName', () => {
   it('trims, lowercases, replaces ё/Ё with е, and collapses whitespace', () => {
@@ -54,5 +54,38 @@ describe('canonicalKey', () => {
   it('handles self-reactions cleanly', () => {
     assert.equal(canonicalKey('  Уголь ', 'уголь', 'gentle'), 'уголь+уголь:gentle')
     assert.equal(canonicalKey('Уголь', 'УГОЛЬ', 'impact'), 'уголь+уголь:impact')
+  })
+})
+
+describe('truncateLabel', () => {
+  it('returns empty string for empty or whitespace-only input', () => {
+    assert.equal(truncateLabel('', 10), '')
+    assert.equal(truncateLabel('   \t\n ', 10), '')
+  })
+
+  it('keeps short strings and exact-boundary strings intact while trimming whitespace', () => {
+    assert.equal(truncateLabel('  Вода  ', 10), 'Вода')
+    assert.equal(truncateLabel('  Плазма  ', 6), 'Плазма')
+    assert.equal(truncateLabel('Кот', 3), 'Кот')
+  })
+
+  it('truncates long Cyrillic labels cleanly without trailing space before ellipsis', () => {
+    assert.equal(truncateLabel('Карстовая Воронка', 10), 'Карстовая…')
+    assert.equal(truncateLabel('Карстовая Воронка', 11), 'Карстовая…')
+    assert.equal(truncateLabel('Карстовая Воронка', 17), 'Карстовая Воронка')
+    assert.equal(truncateLabel('Сингулярный Алхимик', 14), 'Сингулярный А…')
+  })
+
+  it('handles emoji and multi-byte Unicode without splitting surrogate pairs', () => {
+    assert.equal(truncateLabel('🔥🚀✨Плазма', 4), '🔥🚀✨…')
+    assert.equal(truncateLabel('  ◎ Грави-ядро  ', 8), '◎ Грави…')
+  })
+
+  it('handles maxChars=1 and smaller limits', () => {
+    assert.equal(truncateLabel('Вода', 1), '…')
+    assert.equal(truncateLabel('Вода', 0), '…')
+    assert.equal(truncateLabel('Вода', -3), '…')
+    assert.equal(truncateLabel('А', 1), 'А')
+    assert.equal(truncateLabel('🔥', 1), '🔥')
   })
 })

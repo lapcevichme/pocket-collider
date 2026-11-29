@@ -140,6 +140,8 @@ export function createCodexModal(
         minHeight: TE_LAYOUT.minTouchHeight,
         borderRadius: TE_THEME.radius.md,
         flexGrow: 1,
+        minWidth: 0,
+        overflow: 'hidden',
         justifyContent: 'center',
         alignItems: 'center',
         $pressed: TE_MOTION.pressed,
@@ -161,6 +163,8 @@ export function createCodexModal(
           fontSize: 10.5,
           color: TE_THEME.accent.phosphor,
           fontWeight: 'bold',
+          flexShrink: 1,
+          minWidth: 0,
           textWrap: 'wrap',
         })
       }
@@ -169,17 +173,22 @@ export function createCodexModal(
           fontSize: 11,
           fontWeight: 'bold',
           color: TE_THEME.text.primary,
+          flexShrink: 1,
+          minWidth: 0,
           textWrap: 'wrap',
         }),
         UIText(step.hintText).style({
           fontSize: 10,
           color: TE_THEME.text.secondary,
+          flexShrink: 1,
+          minWidth: 0,
           textWrap: 'wrap',
         }),
-      ).style({ gap: 1 })
+      ).style({ gap: 1, alignItems: 'stretch', minWidth: 0 })
     })
   }).style({
     gap: 3,
+    overflow: 'hidden',
     backgroundColor: TE_THEME.bg.surface,
     borderWidth: 1,
     borderColor: TE_THEME.border.hairline,
@@ -234,15 +243,20 @@ export function createCodexModal(
             alignItems: 'center',
             justifyContent: 'space-between',
             flexWrap: 'wrap',
+            minWidth: 0,
           }),
           UIText(meta.shortHintRu).style({
             fontSize: 10,
             color: TE_THEME.accent.phosphor,
+            flexShrink: 1,
+            minWidth: 0,
             textWrap: 'wrap',
           }),
           UIText(el.flavor).style({
             fontSize: 10,
             color: TE_THEME.text.secondary,
+            flexShrink: 1,
+            minWidth: 0,
             textWrap: 'wrap',
           }),
         ).style({
@@ -260,6 +274,7 @@ export function createCodexModal(
           alignItems: 'center',
           gap: 10,
           minHeight: TE_LAYOUT.minTouchHeight,
+          overflow: 'hidden',
           backgroundColor: isIsotope ? TE_THEME.bg.panelSubtle : TE_THEME.bg.surface,
           padding: 9,
           borderRadius: TE_THEME.radius.md,
@@ -287,6 +302,8 @@ export function createCodexModal(
         fontSize: 12,
         fontWeight: 'bold',
         color: TE_THEME.accent.amber,
+        flexShrink: 1,
+        minWidth: 0,
         textWrap: 'wrap',
       }),
     ]
@@ -320,6 +337,9 @@ export function createCodexModal(
               : foundCount > 0
                 ? TE_THEME.border.strong
                 : TE_THEME.border.hairline,
+          overflow: 'hidden',
+          flexShrink: 1,
+          minWidth: 0,
           textWrap: 'wrap',
         }),
       )
@@ -331,6 +351,9 @@ export function createCodexModal(
         fontWeight: 'bold',
         color: TE_THEME.text.primary,
         marginTop: 4,
+        flexShrink: 1,
+        minWidth: 0,
+        textWrap: 'wrap',
       }),
     )
 
@@ -339,6 +362,8 @@ export function createCodexModal(
         UIText('Журнал пуст — соедини два элемента в колбе.').style({
           fontSize: 11,
           color: TE_THEME.text.muted,
+          flexShrink: 1,
+          minWidth: 0,
           textWrap: 'wrap',
         }),
       )
@@ -363,6 +388,9 @@ export function createCodexModal(
           borderColor: TE_THEME.border.hairline,
           padding: 8,
           borderRadius: TE_THEME.radius.md,
+          overflow: 'hidden',
+          flexShrink: 1,
+          minWidth: 0,
           textWrap: 'wrap',
         }),
       )
@@ -400,12 +428,17 @@ export function createCodexModal(
               fontSize: 12,
               fontWeight: 'bold',
               color: TE_THEME.text.muted,
+              flexShrink: 1,
+              minWidth: 0,
+              textWrap: 'wrap',
             }),
             UIText(
               `Наполни колбу элементами «${meta.icon} ${meta.labelRu}» и запусти Коллапс при 100%`,
             ).style({
               fontSize: 10,
               color: TE_THEME.text.secondary,
+              flexShrink: 1,
+              minWidth: 0,
               textWrap: 'wrap',
             }),
           ).style({
@@ -413,12 +446,14 @@ export function createCodexModal(
             flexGrow: 1,
             flexShrink: 1,
             minWidth: 0,
+            alignItems: 'stretch',
           }),
         )
           .named(`codex_artifact_${a.id}`)
           .style({
             gap: 10,
             alignItems: 'center',
+            overflow: 'hidden',
             backgroundColor: TE_THEME.bg.panelSubtle,
             padding: 9,
             borderRadius: TE_THEME.radius.md,
@@ -447,17 +482,23 @@ export function createCodexModal(
             fontSize: 12,
             fontWeight: 'bold',
             color: TE_THEME.text.primary,
+            flexShrink: 1,
+            minWidth: 0,
             textWrap: 'wrap',
           }),
           UIText(`${a.title} · ${meta.icon} ${meta.labelRu}`).style({
             fontSize: 10.5,
             fontWeight: 'bold',
             color: TE_THEME.accent.amber,
+            flexShrink: 1,
+            minWidth: 0,
             textWrap: 'wrap',
           }),
           UIText(a.flavor).style({
             fontSize: 10,
             color: TE_THEME.text.secondary,
+            flexShrink: 1,
+            minWidth: 0,
             textWrap: 'wrap',
           }),
         ).style({
@@ -465,12 +506,14 @@ export function createCodexModal(
           flexGrow: 1,
           flexShrink: 1,
           minWidth: 0,
+          alignItems: 'stretch',
         }),
       )
         .named(`codex_artifact_${a.id}`)
         .style({
           gap: 10,
           alignItems: 'center',
+          overflow: 'hidden',
           backgroundColor: TE_THEME.bg.surface,
           padding: 9,
           borderRadius: TE_THEME.radius.md,
@@ -492,10 +535,11 @@ export function createCodexModal(
         return renderFormulasTab(snap)
       }
       return renderArtifactsTab(snap)
-    }).style({ gap: 6 }),
+    }).style({ gap: 6, alignItems: 'stretch', minWidth: 0 }),
   ).style({
     height: 260,
     flexShrink: 1,
+    minWidth: 0,
   })
 
   const spawnHintText = UIText(() => spawnHintSig.value ?? '').style({
@@ -668,6 +712,9 @@ export function createCollapseModal(callbacks: {
       fontSize: 11,
       fontWeight: 'bold',
       color: TE_THEME.accent.amber,
+      flexShrink: 1,
+      minWidth: 0,
+      textWrap: 'wrap',
     }),
     UIText(() => {
       const r = resultSig.value
@@ -676,6 +723,8 @@ export function createCollapseModal(callbacks: {
       fontSize: 20,
       fontWeight: 'bold',
       color: TE_THEME.text.primary,
+      flexShrink: 1,
+      minWidth: 0,
       textWrap: 'wrap',
     }),
     UIText(() => {
@@ -685,15 +734,21 @@ export function createCollapseModal(callbacks: {
       fontSize: 12,
       color: TE_THEME.accent.amber,
       fontWeight: 'bold',
+      flexShrink: 1,
+      minWidth: 0,
       textWrap: 'wrap',
     }),
     UIText(() => resultSig.value?.artifact.flavor ?? '').style({
       fontSize: 12,
       color: TE_THEME.text.secondary,
+      flexShrink: 1,
+      minWidth: 0,
       textWrap: 'wrap',
     }),
   ).style({
     gap: 6,
+    overflow: 'hidden',
+    alignItems: 'stretch',
     backgroundColor: TE_THEME.bg.surface,
     borderWidth: 1,
     borderColor: TE_THEME.border.strong,

@@ -66,6 +66,17 @@ async function preloadFonts(): Promise<FontSet> {
 }
 
 async function main(): Promise<void> {
+  try {
+    app.setOrientation('portrait')
+  } catch {
+    // Ignore on hosts without orientation lock support
+  }
+  try {
+    app.setKeepAwake(true)
+  } catch {
+    // Ignore on hosts without keep-awake support
+  }
+
   Physics2D.configure({
     gravity: [0, -PHYSICS_CONSTANTS.BASE_DRIFT_G * 980],
     subSteps: PHYSICS_CONSTANTS.PHYSICS_SUB_STEPS,

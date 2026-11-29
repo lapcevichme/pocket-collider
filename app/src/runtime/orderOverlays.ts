@@ -5,6 +5,7 @@
 
 import {
   JUDGE_PATIENCE,
+  truncateLabel,
   type ElementDef,
   type JudgeApiResponse,
   type JudgeReactionTag,
@@ -15,6 +16,12 @@ import {
   type SeedGraphData,
 } from '../domain/index'
 import { TE_LAYOUT, TE_MOTION, TE_THEME, withModalSafeArea } from './theme'
+
+export function formatMutatorTag(badge: string): string {
+  const trimmed = badge.trim()
+  const stripped = trimmed.replace(/^[^A-Za-zА-Яа-яЁё0-9]+/, '').trim()
+  return stripped.length > 0 ? stripped : trimmed
+}
 
 export function formatPatienceLamps(
   patience: number,
@@ -109,7 +116,7 @@ export async function shareJudgeCard(
 
     card.fillStyle = TE_THEME.text.primary
     card.font = 'bold 20px sans-serif'
-    card.fillText(element.name.slice(0, 18), 128, 296)
+    card.fillText(truncateLabel(element.name, 18), 128, 296)
 
     // Right column: order + huge score + stamp + verdict
     card.textAlign = 'left'
@@ -284,11 +291,15 @@ export function createJudgeModal(callbacks: {
         fontSize: 13,
         fontWeight: 'bold',
         color: TE_THEME.text.primary,
+        flexShrink: 1,
+        minWidth: 0,
         textWrap: 'wrap',
       }),
       UIText(() => elementSig.value?.flavor ?? '').style({
         fontSize: 11,
         color: TE_THEME.text.secondary,
+        flexShrink: 1,
+        minWidth: 0,
         textWrap: 'wrap',
       }),
     ).style({
@@ -300,6 +311,7 @@ export function createJudgeModal(callbacks: {
   ).style({
     gap: 10,
     alignItems: 'center',
+    overflow: 'hidden',
     backgroundColor: TE_THEME.bg.surface,
     borderWidth: 1,
     borderColor: TE_THEME.border.hairline,
@@ -313,11 +325,16 @@ export function createJudgeModal(callbacks: {
       fontWeight: 'bold',
       color: TE_THEME.accent.amber,
       textAlign: 'center',
+      flexShrink: 1,
+      minWidth: 0,
+      textWrap: 'wrap',
     }),
     UIText('Сверяет реакцию с квантовым ГОСТом и здравым смыслом').style({
       fontSize: 11.5,
       color: TE_THEME.text.secondary,
       textAlign: 'center',
+      flexShrink: 1,
+      minWidth: 0,
       textWrap: 'wrap',
     }),
   ).style({
@@ -329,6 +346,7 @@ export function createJudgeModal(callbacks: {
     borderColor: TE_THEME.border.strong,
     borderRadius: TE_THEME.radius.lg,
     alignItems: 'center',
+    overflow: 'hidden',
   })
 
   const verdictCard = UIColumn(
@@ -337,6 +355,7 @@ export function createJudgeModal(callbacks: {
         fontSize: 38,
         fontWeight: 'bold',
         color: stampColor,
+        flexShrink: 0,
       }),
       UIColumn(
         UIText(stampText).style({
@@ -347,20 +366,29 @@ export function createJudgeModal(callbacks: {
           paddingHorizontal: 8,
           paddingVertical: 3,
           borderRadius: TE_THEME.radius.sm,
+          flexShrink: 1,
+          minWidth: 0,
+          textWrap: 'wrap',
         }),
         UIText(resonanceBadgeText).style({
           fontSize: 11.5,
           fontWeight: 'bold',
           color: resonanceBadgeColor,
+          flexShrink: 1,
+          minWidth: 0,
+          textWrap: 'wrap',
         }),
       ).style({
         gap: 4,
         alignItems: 'flex-start',
+        flexShrink: 1,
+        minWidth: 0,
       }),
     ).style({
       gap: 14,
       alignItems: 'center',
       justifyContent: 'space-between',
+      minWidth: 0,
     }),
     UIText(strikeNoteText).style({
       display: () => (attemptSig.value?.isStrike ? 'flex' : 'none'),
@@ -368,6 +396,8 @@ export function createJudgeModal(callbacks: {
       fontWeight: 'bold',
       color: () =>
         attemptSig.value?.triggeredPenalty ? TE_THEME.accent.danger : TE_THEME.accent.amber,
+      flexShrink: 1,
+      minWidth: 0,
       textWrap: 'wrap',
     }),
     UIText(() => {
@@ -376,11 +406,14 @@ export function createJudgeModal(callbacks: {
     }).style({
       fontSize: 13,
       color: TE_THEME.text.primary,
+      flexShrink: 1,
+      minWidth: 0,
       textWrap: 'wrap',
     }),
   ).style({
     display: () => (!loadingSig.value && resultSig.value !== null ? 'flex' : 'none'),
     gap: 8,
+    overflow: 'hidden',
     backgroundColor: TE_THEME.bg.surface,
     borderWidth: 1.5,
     borderColor: () => (attemptSig.value?.isStrike ? TE_THEME.accent.danger : stampColor()),
@@ -483,6 +516,8 @@ export function createJudgeModal(callbacks: {
       fontSize: 13,
       fontWeight: 'bold',
       color: TE_THEME.text.primary,
+      flexShrink: 1,
+      minWidth: 0,
       textWrap: 'wrap',
     }),
     submittedPill,
@@ -571,66 +606,99 @@ export function createMutatorModal(callbacks: {
       const unlockRow = unlockEl
         ? UIRow(
             UIBox().style({
-              width: 9,
-              height: 9,
+              width: 7,
+              height: 7,
               borderRadius: TE_THEME.radius.pill,
               backgroundColor: unlockEl.color_primary,
               flexShrink: 0,
             }),
             UIText(
               alreadyUnlocked
-                ? `✓ ${unlockEl.name} (уже открыта)`
-                : `+ ЭЛЕМЕНТ: [${unlockEl.code}] ${unlockEl.name} — ${unlockEl.flavor}`,
+                ? `✓ ${unlockEl.name} · уже открыт`
+                : `+ [${unlockEl.code}] ${unlockEl.name}`,
             ).style({
               fontSize: 10.5,
               fontWeight: alreadyUnlocked ? 'normal' : 'bold',
-              color: alreadyUnlocked ? TE_THEME.text.muted : TE_THEME.accent.phosphor,
+              color: alreadyUnlocked ? TE_THEME.text.muted : TE_THEME.text.primary,
               flexGrow: 1,
               flexShrink: 1,
               minWidth: 0,
-              textWrap: 'wrap',
+              lineClamp: 1,
+              textOverflow: 'ellipsis',
+              textWrap: 'nowrap',
             }),
           ).style({
+            backgroundColor: TE_THEME.bg.panelSubtle,
+            paddingHorizontal: 8,
+            paddingVertical: 4,
+            borderRadius: TE_THEME.radius.sm,
             gap: 6,
             alignItems: 'center',
-            marginTop: 2,
+            overflow: 'hidden',
           })
         : null
 
       return UIButton(
-        UIBox(
-          UIText(mut.badge).style({
-            fontSize: 12,
-            fontWeight: 'bold',
-            color: TE_THEME.text.onAccent,
-            textWrap: 'nowrap',
-          }),
-        ).style({
-          minWidth: 68,
-          height: 44,
-          paddingHorizontal: 8,
+        UIBox().style({
+          width: 4,
           backgroundColor: mut.accentColor,
-          borderRadius: TE_THEME.radius.sm,
           flexShrink: 0,
         }),
         UIColumn(
-          UIText(mut.name.toUpperCase()).style({
-            fontSize: 13,
-            fontWeight: 'bold',
-            color: TE_THEME.text.primary,
-            textWrap: 'wrap',
+          UIRow(
+            UIText(mut.name.toUpperCase()).style({
+              fontSize: 12.5,
+              fontWeight: 'bold',
+              color: TE_THEME.text.primary,
+              flexShrink: 1,
+              minWidth: 0,
+              textWrap: 'wrap',
+            }),
+            UIRow(
+              UIBox().style({
+                width: 6,
+                height: 6,
+                borderRadius: TE_THEME.radius.pill,
+                backgroundColor: mut.accentColor,
+                flexShrink: 0,
+              }),
+              UIText(formatMutatorTag(mut.badge)).style({
+                fontSize: 10,
+                fontWeight: 'bold',
+                color: TE_THEME.text.primary,
+                textWrap: 'nowrap',
+              }),
+            ).style({
+              gap: 5,
+              alignItems: 'center',
+              backgroundColor: TE_THEME.bg.surfaceElevated,
+              borderWidth: 1,
+              borderColor: TE_THEME.border.strong,
+              borderRadius: TE_THEME.radius.sm,
+              paddingHorizontal: 7,
+              paddingVertical: 3,
+              flexShrink: 0,
+            }),
+          ).style({
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 8,
+            minWidth: 0,
           }),
           UIText(mut.description).style({
             fontSize: 11,
             color: TE_THEME.text.secondary,
+            flexShrink: 1,
+            minWidth: 0,
             textWrap: 'wrap',
           }),
           unlockRow,
         ).style({
-          gap: 3,
           flexGrow: 1,
           flexShrink: 1,
           minWidth: 0,
+          padding: 10,
+          gap: 6,
           alignItems: 'stretch',
         }),
       )
@@ -638,13 +706,13 @@ export function createMutatorModal(callbacks: {
         .style({
           flexDirection: 'row',
           justifyContent: 'flex-start',
-          alignItems: 'center',
-          gap: 10,
+          alignItems: 'stretch',
+          overflow: 'hidden',
+          padding: 0,
           minHeight: TE_LAYOUT.minTouchHeight,
           backgroundColor: TE_THEME.bg.surface,
-          borderWidth: 1.5,
-          borderColor: mut.accentColor,
-          padding: 10,
+          borderWidth: 1,
+          borderColor: TE_THEME.border.hairline,
           borderRadius: TE_THEME.radius.md,
           $pressed: TE_MOTION.pressed,
         })
@@ -655,19 +723,51 @@ export function createMutatorModal(callbacks: {
     })
   }).style({ gap: 8 })
 
+  const skipBtn = UIButton(
+    UIText('Оставить обычную физику').style({
+      fontSize: 12,
+      fontWeight: 'bold',
+      color: TE_THEME.text.secondary,
+      textAlign: 'center',
+      textWrap: 'wrap',
+    }),
+  )
+    .named('btn_mutator_skip')
+    .style({
+      backgroundColor: TE_THEME.bg.surfaceElevated,
+      borderWidth: 1,
+      borderColor: TE_THEME.border.strong,
+      minHeight: TE_LAYOUT.minTouchHeight,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderRadius: TE_THEME.radius.md,
+      justifyContent: 'center',
+      alignItems: 'center',
+      $pressed: TE_MOTION.pressed,
+    })
+    .onClick(() => {
+      modal.hide()
+      callbacks.onSkip?.()
+    })
+
   const modal = UIModal(
     UIText(() => `●  ЦИКЛ #${cycleSig.value}  ·  ВЫБЕРИ МУТАТОР ФИЗИКИ (1 ИЗ 3)`).style({
       fontSize: 11,
       fontWeight: 'bold',
       color: TE_THEME.accent.amber,
+      flexShrink: 1,
+      minWidth: 0,
       textWrap: 'wrap',
     }),
     UIText('Правила колбы меняются до следующего Коллапса, а бонусная стихия откроется сразу:').style({
       fontSize: 11.5,
       color: TE_THEME.text.secondary,
+      flexShrink: 1,
+      minWidth: 0,
       textWrap: 'wrap',
     }),
     cardsColumn,
+    skipBtn,
   )
     .style(
       withModalSafeArea({

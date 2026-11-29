@@ -101,7 +101,19 @@ export const QUANTUM_ORDERS: readonly OrderDef[] = [
     ],
     antiKeywords: ['пустот', 'пыль'],
   },
-  // Pool orders (index 3..19): diverse categories, max 1 office order
+  // Guided #4 (index 3): Mini-cosmos orbit/gravity_well spotlight order
+  {
+    id: 'ord_04_mini_orbit',
+    caller: 'Диспетчер орбиты',
+    prompt: 'Запусти мини-космос! Собери Планету (Земля+Земля в Вихре) или Торнадо (Воздух+Воздух в Вихре)',
+    shortPrompt: 'Собери Планету (◎) или Торнадо (↻) в Вихре',
+    hintMode: 'centrifuge',
+    category: 'space',
+    preferredBehaviors: ['orbit', 'gravity_well'],
+    preferredKeywords: ['планет', 'лун', 'орбит', 'торнад', 'смерч', 'космос', 'звезд', 'солнц', 'водоворот', 'гора', 'дыра'],
+    antiKeywords: ['грязь', 'пыль', 'болот'],
+  },
+  // Pool orders (index 4..19): diverse categories, max 1 office order
   {
     id: 'ord_04_fridge_chef',
     caller: 'Ночной дожор',
@@ -200,17 +212,6 @@ export const QUANTUM_ORDERS: readonly OrderDef[] = [
     preferredBehaviors: ['unstable', 'repel', 'gravity_well'],
     preferredKeywords: ['сверхнов', 'звезд', 'пицц', 'борщ', 'алмаз', 'планет', 'метеор', 'космос', 'кот'],
     antiKeywords: ['дыра', 'вакуум', 'пустот'],
-  },
-  {
-    id: 'ord_13_ufo_parking',
-    caller: 'Диспетчер орбиты',
-    prompt: 'Над дачей зависла летающая тарелка и светит в теплицу с огурцами! Дай контакт!',
-    shortPrompt: 'Выйти на контакт с НЛО над дачей',
-    hintMode: 'centrifuge',
-    category: 'space',
-    preferredBehaviors: ['orbit', 'chain_spark', 'gravity_well'],
-    preferredKeywords: ['космонавт', 'радуг', 'кофе', 'лазер', 'сигнал', 'музык', 'пицц', 'кот', 'плазм', 'учен'],
-    antiKeywords: ['взрыв', 'войн', 'пожар'],
   },
   {
     id: 'ord_14_moon_base',
@@ -540,7 +541,7 @@ function shuffleOrders(items: ReadonlyArray<OrderDef>, seedState: number): Order
 
 function buildRawCycleOrders(cycleIndex: number, seedNum: number): OrderDef[] {
   if (cycleIndex === 0) {
-    return shuffleOrders(QUANTUM_ORDERS.slice(3), (seedNum ^ 0x9e3779b9) >>> 0)
+    return shuffleOrders(QUANTUM_ORDERS.slice(4), (seedNum ^ 0x9e3779b9) >>> 0)
   }
   const mix = (seedNum + Math.imul(cycleIndex, 2654435761)) >>> 0
   return shuffleOrders(QUANTUM_ORDERS, mix)
@@ -572,8 +573,8 @@ export function getOrderById(orderId: string): OrderDef | null {
 
 /**
  * Deterministically pick the next Quantum Order:
- * - Indices 0..2 return the guided onboarding orders (Order #3 is ord_03_cheat_scanner).
- * - Indices >= 3 use a deterministic non-repeating rotation that never repeats recentOrderIds
+ * - Indices 0..3 return the guided onboarding orders (Order #3 is ord_03_cheat_scanner, Order #4 is ord_04_mini_orbit).
+ * - Indices >= 4 use a deterministic non-repeating rotation that never repeats recentOrderIds
  *   or the immediately preceding order back-to-back.
  */
 export function pickNextOrder(
@@ -601,24 +602,24 @@ export function pickNextOrder(
   }
   const lastOrderId = cleanRecent.length > 0 ? cleanRecent[cleanRecent.length - 1] : null
 
-  if (safeIndex < 3) {
+  if (safeIndex < 4) {
     const guided = QUANTUM_ORDERS[safeIndex]
     if (guided.id !== lastOrderId) {
       return guided
     }
   }
 
-  const firstCycleSize = Math.max(1, len - 3)
+  const firstCycleSize = Math.max(1, len - 4)
   let cycleIndex = 0
   let pos = 0
-  if (safeIndex < 3) {
+  if (safeIndex < 4) {
     cycleIndex = 0
     pos = safeIndex % firstCycleSize
-  } else if (safeIndex < 3 + firstCycleSize) {
+  } else if (safeIndex < 4 + firstCycleSize) {
     cycleIndex = 0
-    pos = safeIndex - 3
+    pos = safeIndex - 4
   } else {
-    const postFirst = safeIndex - 3 - firstCycleSize
+    const postFirst = safeIndex - 4 - firstCycleSize
     cycleIndex = 1 + Math.floor(postFirst / len)
     pos = postFirst % len
   }
@@ -660,10 +661,28 @@ export function pickNextOrder(
 
 /**
  * Retrieve the active Quantum Order by index:
- * indices 0..2 return guided onboarding orders; >= 3 use deterministic non-repeating rotation.
+ * indices 0..3 return guided onboarding orders; >= 4 use deterministic non-repeating rotation.
  */
 export function getCurrentOrder(orderIndex: number): OrderDef {
   return pickNextOrder(orderIndex, [], 0)
+}
+
+/**
+ * Return a spoiler-free contextual hint for an order when the player taps the top order card.
+ */
+export function getOrderSoftHint(order: OrderDef): string {
+  if (order.isScannerOrder) {
+    return 'Нажми жёлтую кнопку 📷 ЧИТ-СКАН внизу, сфоткай предмет и перетащи шар в левый слот ✓.'
+  }
+  const modeHint =
+    order.hintMode === 'gentle'
+      ? 'мягкое удержание'
+      : order.hintMode === 'impact'
+        ? 'резкий бросок'
+        : order.hintMode === 'centrifuge'
+          ? 'Вихрь'
+          : 'любой синтез'
+  return `${order.prompt} (Намёк: подойдёт креативный крафт — попробуй ${modeHint}, затем перетащи шар в левый слот ✓)`
 }
 
 /**
@@ -801,8 +820,8 @@ export function evaluateOrderOffline(
 
   const behaviorMatch = order.preferredBehaviors.indexOf(element.behavior) !== -1
 
-  // Base score 42..65 so non-matching elements sit in meh / mild chaos range.
-  let rawScore = 42 + (hash % 24)
+  // Base score 48..69 so creative crafted elements sit in meh/chaos rather than harsh fail.
+  let rawScore = 48 + (hash % 22)
   if (behaviorMatch) {
     rawScore += 18
   }
@@ -810,10 +829,10 @@ export function evaluateOrderOffline(
     rawScore += Math.min(32, 16 + (keywordHits - 1) * 10)
   }
   if (element.behavior !== 'neutral' && !behaviorMatch) {
-    rawScore += 4
+    rawScore += 6
   }
   if (antiHits > 0) {
-    rawScore -= Math.min(36, 22 + (antiHits - 1) * 10)
+    rawScore -= Math.min(38, 24 + (antiHits - 1) * 10)
   }
 
   const score = clampInt(rawScore, 12, 100)

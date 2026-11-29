@@ -16,9 +16,17 @@ interface ActiveDrag {
   bodyId: number
   targetX: number
   targetY: number
+  prevTargetX: number
+  prevTargetY: number
+  prevTimeMs: number
+  fingerVx: number
+  fingerVy: number
   samples: DragSample[]
 }
 
+const FREE_FLIGHT_MAX_SPEED = 2400
+const FINGER_IDLE_TIMEOUT_MS = 35
+const THROW_STALE_MS = 85
 const SINGULARITY_RADIUS_PX = 290
 const SINGULARITY_PULL_ACCEL = 920
 const SINGULARITY_SWIRL_ACCEL = 180
@@ -246,6 +254,11 @@ export class TouchInputController {
       bodyId: body.instanceId,
       targetX: tx,
       targetY: ty,
+      prevTargetX: tx,
+      prevTargetY: ty,
+      prevTimeMs: now,
+      fingerVx: 0,
+      fingerVy: 0,
       samples: [{ x: tx, y: ty, timeMs: now }],
     }
     this.drags.set(pointerId, drag)
@@ -272,11 +285,25 @@ export class TouchInputController {
           b.radius,
           this.bounds,
         )
+        const t = Date.now()
+        const dtMs = t - active.prevTimeMs
+        const moveDt = Math.max(0.004, dtMs / 1000)
+        const instVx = (cx - active.prevTargetX) / moveDt
+        const instVy = (cy - active.prevTargetY) / moveDt
+        if (dtMs >= 10) {
+          active.fingerVx = instVx
+          active.fingerVy = instVy
+        } else {
+          active.fingerVx = active.fingerVx * 0.35 + instVx * 0.65
+          active.fingerVy = active.fingerVy * 0.35 + instVy * 0.65
+        }
+        active.prevTargetX = cx
+        active.prevTargetY = cy
+        active.prevTimeMs = t
         active.targetX = cx
         active.targetY = cy
-        const t = Date.now()
         active.samples.push({ x: cx, y: cy, timeMs: t })
-        if (active.samples.length > 6) {
+        if (active.samples.length > 8) {
           active.samples.shift()
         }
       },
@@ -383,14 +410,16 @@ export class TouchInputController {
     if (samples.length < 2) return [0, 0]
 
     const latest = samples[samples.length - 1]
-    // Find a sample ~40-110ms before release for stable flick velocity.
+    if (Date.now() - latest.timeMs > THROW_STALE_MS) return [0, 0]
+
+    // Find a sample ~35-90ms before release for stable flick velocity.
     let base = samples[0]
     for (let i = samples.length - 2; i >= 0; i--) {
       base = samples[i]
-      if (latest.timeMs - base.timeMs >= 45) break
+      if (latest.timeMs - base.timeMs >= 35) break
     }
 
-    const dtSec = Math.max(0.016, (latest.timeMs - base.timeMs) / 1000)
+    const dtSec = Math.max(0.012, (latest.timeMs - base.timeMs) / 1000)
     return [(latest.x - base.x) / dtSec, (latest.y - base.y) / dtSec]
   }
 
@@ -407,7 +436,7 @@ export class TouchInputController {
       vy = assisted[1]
     }
 
-    phys.velocity = clampVelocity(vx, vy, PHYSICS_CONSTANTS.V_MAX)
+    phys.velocity = clampVelocity(vx, vy, FREE_FLIGHT_MAX_SPEED)
     phys.awake = true
   }
 
@@ -505,8 +534,10 @@ export class TouchInputController {
   update(dt: number): void {
     const bodies = this.getBodies()
     const nextDampened = new Set<number>()
+    const nowMs = Date.now()
+    const safeDt = Math.max(0.008, Math.min(0.033, dt))
 
-    // 1. Drive dragged bodies smoothly toward finger + 40px vertical offset.
+    // 1. Drive dragged bodies 1:1 with finger velocity & acceleration (+40px vertical offset).
     for (const [pointerId, drag] of this.drags.entries()) {
       const body = bodies.find((b) => b.instanceId === drag.bodyId)
       if (!body || body.inPlasma) {
@@ -516,11 +547,21 @@ export class TouchInputController {
       const phys = body.root.get(Physics2D)
       if (!phys) continue
 
+      if (nowMs - drag.prevTimeMs > FINGER_IDLE_TIMEOUT_MS) {
+        drag.fingerVx *= 0.25
+        drag.fingerVy *= 0.25
+        if (Math.hypot(drag.fingerVx, drag.fingerVy) < 10) {
+          drag.fingerVx = 0
+          drag.fingerVy = 0
+        }
+      }
+
       const pos = body.root.position
       const dx = drag.targetX - pos.x
       const dy = drag.targetY - pos.y
+      const fingerSpeed = Math.hypot(drag.fingerVx, drag.fingerVy)
 
-      // Dampen bounce symmetrically on dragged body and nearby non-dragged neighbors so gentle synthesis holds cleanly.
+      // Dampen bounce ONLY during slow gentle hold near a neighbor so fast flicks never bog down.
       let nearNeighbor = false
       for (const other of bodies) {
         if (other.instanceId === body.instanceId || other.inPlasma) continue
@@ -530,16 +571,18 @@ export class TouchInputController {
         const zoneR = (body.radius + other.radius) * PHYSICS_CONSTANTS.GENTLE_ZONE_MULTIPLIER
         if (ndx * ndx + ndy * ndy <= zoneR * zoneR) {
           nearNeighbor = true
-          if (!other.isDragging) {
+          if (!other.isDragging && fingerSpeed < PHYSICS_CONSTANTS.V_GENTLE) {
             nextDampened.add(other.instanceId)
           }
         }
       }
-      phys.bounce = nearNeighbor ? GENTLE_BOUNCE : DRAG_BOUNCE
+      const isGentleHold = nearNeighbor && fingerSpeed < PHYSICS_CONSTANTS.V_GENTLE
+      phys.bounce = isGentleHold ? GENTLE_BOUNCE : DRAG_BOUNCE
 
-      const gain = nearNeighbor ? 12 : 20
-      const maxDragSpeed = nearNeighbor ? PHYSICS_CONSTANTS.V_GENTLE * 0.9 : PHYSICS_CONSTANTS.V_MAX * 0.85
-      phys.velocity = clampVelocity(dx * gain, dy * gain, maxDragSpeed)
+      const followGain = isGentleHold ? 18 : Math.min(60, 0.85 / safeDt)
+      const vx = drag.fingerVx + dx * followGain
+      const vy = drag.fingerVy + dy * followGain
+      phys.velocity = [Number.isFinite(vx) ? vx : 0, Number.isFinite(vy) ? vy : 0]
       phys.awake = true
     }
 

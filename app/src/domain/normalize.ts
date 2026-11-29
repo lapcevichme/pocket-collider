@@ -54,3 +54,17 @@ export function canonicalKey(
   const second = cmp <= 0 ? nb : na
   return `${first}+${second}:${condition}`
 }
+
+/**
+ * Truncate a display label to at most `maxChars` Unicode characters,
+ * trimming surrounding whitespace and appending '…' when shortened.
+ */
+export function truncateLabel(text: string, maxChars: number): string {
+  if (!text) return ''
+  const trimmed = text.trim()
+  const limit = Math.max(1, Math.floor(maxChars))
+  const chars = Array.from(trimmed)
+  if (chars.length <= limit) return trimmed
+  if (limit === 1) return '…'
+  return `${chars.slice(0, limit - 1).join('').trimEnd()}…`
+}

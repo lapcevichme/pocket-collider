@@ -25,9 +25,11 @@ const TIME_SLOW_MIN_SPEED = 26
 const UNSTABLE_BLAST_RADIUS = 210
 const UNSTABLE_BLAST_MAX_DV = 820
 
+export const ORBIT_CENTER_ANCHOR_ID = -1
+
 const SPARK_JUMP_RADIUS = 195
-const SPARK_CHAOS_RADIUS_SCALE = 1.45
-const SPARK_CHAOS_COOLDOWN_MS = 900
+const SPARK_CHAOS_RADIUS_SCALE = 1.2
+const SPARK_CHAOS_COOLDOWN_MS = 1400
 const SPARK_IMPULSE_DV = 540
 
 export interface BehaviorCallbacks {
@@ -36,6 +38,7 @@ export interface BehaviorCallbacks {
   onSparkLightning: (fromX: number, fromY: number, toX: number, toY: number, color: string) => void
   onVibrate: (style: 'tick' | 'light' | 'medium' | 'heavy') => void
   chainChaos?: boolean
+  chamberCenter?: { x: number; y: number }
 }
 
 function clampSpeed(vx: number, vy: number, maxSpeed: number): [number, number] {
@@ -262,59 +265,95 @@ function updateOrbitBody(
   const maxSearch = PHYSICS_CONSTANTS.ORBIT_ANCHOR_SEARCH_RADIUS_PX
   const maxSearchSq = maxSearch * maxSearch
 
-  // Prefer gravity_well anchor; otherwise heaviest nearby body (mass >= 1.5).
-  let anchor: ColliderBody | null = null
-  let bestScore = Infinity
+  // Priority 1: nearest gravity_well within ORBIT_ANCHOR_SEARCH_RADIUS_PX.
+  let wellAnchor: ColliderBody | null = null
+  let bestWellDistSq = Infinity
 
   for (const cand of active) {
-    if (cand.instanceId === body.instanceId || cand.element.behavior === 'orbit') continue
-    const isWell = cand.element.behavior === 'gravity_well'
-    if (!isWell && cand.element.mass < 1.5) continue
-
+    if (cand.instanceId === body.instanceId || cand.element.behavior !== 'gravity_well') continue
     const cPos = cand.root.position
     const dx = pos.x - cPos.x
     const dy = pos.y - cPos.y
     const distSq = dx * dx + dy * dy
-    if (distSq > maxSearchSq || distSq < 16) continue
-
-    const score = isWell ? distSq * 0.25 : distSq
-    if (score < bestScore) {
-      bestScore = score
-      anchor = cand
+    if (distSq > maxSearchSq) continue
+    if (distSq < bestWellDistSq) {
+      bestWellDistSq = distSq
+      wellAnchor = cand
     }
   }
 
-  if (!anchor) {
-    body.orbitAnchorId = null
-    body.orbitDurationSec = 0
-    return
+  // Priority 2: if no gravity_well, best non-orbit, non-self active body in range.
+  let bodyAnchor: ColliderBody | null = null
+  if (!wellAnchor) {
+    let bestBodyScore = Infinity
+    for (const cand of active) {
+      if (cand.instanceId === body.instanceId || cand.element.behavior === 'orbit') continue
+      const cPos = cand.root.position
+      const dx = pos.x - cPos.x
+      const dy = pos.y - cPos.y
+      const distSq = dx * dx + dy * dy
+      if (distSq > maxSearchSq) continue
+      const score = distSq / Math.max(0.6, cand.element.mass)
+      if (score < bestBodyScore) {
+        bestBodyScore = score
+        bodyAnchor = cand
+      }
+    }
   }
 
-  const aPos = anchor.root.position
-  const aPhys = anchor.root.get(Physics2D)
-  const aVel = aPhys ? aPhys.velocity : { x: 0, y: 0 }
+  // Priority 3: solo orbit smoothly around chamberCenter.
+  let anchorPos: { x: number; y: number }
+  let anchorVel: { x: number; y: number }
+  let anchorId: number
+  let pullScale: number
+  let targetVtan: number
+  let targetRadius: number
 
-  const dx = pos.x - aPos.x
-  const dy = pos.y - aPos.y
-  const dist = Math.sqrt(dx * dx + dy * dy) || 1
-  const urx = dx / dist
-  const ury = dy / dist
+  if (wellAnchor) {
+    anchorPos = wellAnchor.root.position
+    const aPhys = wellAnchor.root.get(Physics2D)
+    anchorVel = aPhys ? aPhys.velocity : { x: 0, y: 0 }
+    anchorId = wellAnchor.instanceId
+    pullScale = 1.0
+    targetVtan = ORBIT_TARGET_VTAN
+    targetRadius = Math.max(82, Math.min(148, wellAnchor.radius + body.radius + 54))
+  } else if (bodyAnchor) {
+    anchorPos = bodyAnchor.root.position
+    const aPhys = bodyAnchor.root.get(Physics2D)
+    anchorVel = aPhys ? aPhys.velocity : { x: 0, y: 0 }
+    anchorId = bodyAnchor.instanceId
+    pullScale = 0.65
+    targetVtan = 165
+    targetRadius = Math.max(82, Math.min(148, bodyAnchor.radius + body.radius + 54))
+  } else {
+    anchorPos = cb.chamberCenter ?? { x: 0, y: 0 }
+    anchorVel = { x: 0, y: 0 }
+    anchorId = ORBIT_CENTER_ANCHOR_ID
+    pullScale = 0.55
+    targetVtan = 150
+    targetRadius = Math.max(68, Math.min(108, body.radius + 52))
+  }
+
+  const dx = pos.x - anchorPos.x
+  const dy = pos.y - anchorPos.y
+  const rawDist = Math.sqrt(dx * dx + dy * dy)
+  const urx = rawDist > 0.001 ? dx / rawDist : 1
+  const ury = rawDist > 0.001 ? dy / rawDist : 0
   const utx = -ury
   const uty = urx
 
   const vel = phys.velocity
-  const relVx = vel.x - aVel.x
-  const relVy = vel.y - aVel.y
+  const relVx = vel.x - anchorVel.x
+  const relVy = vel.y - anchorVel.y
 
   const vRad = relVx * urx + relVy * ury
   const vTanSigned = relVx * utx + relVy * uty
   const orbitDir = vTanSigned >= 0 ? 1 : -1
 
-  const targetRadius = Math.max(82, Math.min(148, anchor.radius + body.radius + 54))
-  const radialErr = dist - targetRadius
+  const radialErr = rawDist - targetRadius
 
-  const aRad = -ORBIT_KP * radialErr - ORBIT_KD * vRad
-  const aTan = ORBIT_KT * (ORBIT_TARGET_VTAN * orbitDir - vTanSigned)
+  const aRad = (-ORBIT_KP * radialErr - ORBIT_KD * vRad) * pullScale
+  const aTan = ORBIT_KT * (targetVtan * orbitDir - vTanSigned) * pullScale
 
   const ax = urx * aRad + utx * aTan
   const ay = ury * aRad + uty * aTan
@@ -327,14 +366,14 @@ function updateOrbitBody(
   phys.velocity = [nvx, nvy]
   phys.awake = true
 
-  if (body.orbitAnchorId !== anchor.instanceId) {
-    body.orbitAnchorId = anchor.instanceId
+  if (body.orbitAnchorId !== anchorId) {
+    body.orbitAnchorId = anchorId
     body.orbitDurationSec = 0
     body.orbitReported = false
   }
 
   // Track sustained orbit around gravity_well for Quest q1 (>= 2.0s).
-  if (anchor.element.behavior !== 'gravity_well' || Math.abs(radialErr) > 68) {
+  if (!wellAnchor || Math.abs(radialErr) > 68) {
     body.orbitDurationSec = 0
     return
   }
@@ -349,7 +388,7 @@ function updateOrbitBody(
       cb.onPhysicsEvent({
         type: 'orbit_sustained',
         orbitElementId: body.element.id,
-        anchorElementId: anchor.element.id,
+        anchorElementId: wellAnchor.element.id,
         durationSec: body.orbitDurationSec,
       })
     }
@@ -374,6 +413,7 @@ export function triggerChainSpark(
   const jumpRadius = cb.chainChaos
     ? SPARK_JUMP_RADIUS * SPARK_CHAOS_RADIUS_SCALE
     : SPARK_JUMP_RADIUS
+  const impulseDv = cb.chainChaos ? SPARK_IMPULSE_DV * 0.65 : SPARK_IMPULSE_DV
 
   const visited = new Set<number>([source.instanceId])
   const queue: Array<{ from: ColliderBody; target: ColliderBody; ttl: number }> = [
@@ -397,8 +437,8 @@ export function triggerChainSpark(
     if (tPhys && !hop.target.isDragging) {
       const vel = tPhys.velocity
       const [nvx, nvy] = clampSpeed(
-        vel.x + (dx / dist) * SPARK_IMPULSE_DV,
-        vel.y + (dy / dist) * SPARK_IMPULSE_DV,
+        vel.x + (dx / dist) * impulseDv,
+        vel.y + (dy / dist) * impulseDv,
         PHYSICS_CONSTANTS.V_MAX * 0.9,
       )
       tPhys.velocity = [nvx, nvy]

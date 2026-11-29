@@ -373,8 +373,8 @@ export function getOnboardingGoal(state: ProgressionSnapshot): OnboardingGoalVie
       totalSteps: 4,
       completedCount,
       title: 'Вихрь',
-      shortPrompt: 'Нажми «Вихрь» внизу для слияния пары',
-      hintText: 'Включи кнопку «Вихрь» (центрифуга), чтобы скрутить и слить пару шаров.',
+      shortPrompt: 'Нажми «Вихрь» (попробуй Земля+Земля → Планета ◎ или Воздух+Воздух → Торнадо ↻)',
+      hintText: 'Включи «Вихрь» для слияния любой пары — попробуй Земля+Земля → Планета ◎ или Воздух+Воздух → Торнадо ↻.',
       isComplete: false,
     }
   }

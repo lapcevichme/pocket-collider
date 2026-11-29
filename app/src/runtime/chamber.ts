@@ -98,7 +98,7 @@ export function createChamberWalls(scene: Scene2D, bounds: ChamberBounds): Node2
 const EMERGENCY_SLOP_PX = 8
 const EMERGENCY_RESCUE_INSET_PX = 2
 
-export function clampBodyVelocity(node: Node2D, maxSpeed = PHYSICS_CONSTANTS.V_MAX): void {
+export function clampBodyVelocity(node: Node2D, maxSpeed: number = PHYSICS_CONSTANTS.V_MAX): void {
   const phys = node.get(Physics2D)
   if (!phys) return
 
@@ -130,7 +130,13 @@ export function clampPointToChamber(
   ]
 }
 
-export function clampBodyToChamber(node: Node2D, radius: number, bounds: ChamberBounds): boolean {
+export function clampBodyToChamber(
+  node: Node2D,
+  radius: number,
+  bounds: ChamberBounds,
+  maxSpeed: number = PHYSICS_CONSTANTS.V_MAX,
+  skipVelocityClamp = false,
+): boolean {
   const phys = node.get(Physics2D)
   if (!phys) return false
 
@@ -168,15 +174,14 @@ export function clampBodyToChamber(node: Node2D, radius: number, bounds: Chamber
     rescued = true
   }
 
-  // Clamp velocity to V_MAX to protect sub-stepping solver on extreme impacts.
-  const maxSpeed = PHYSICS_CONSTANTS.V_MAX
+  // Clamp velocity to maxSpeed to protect sub-stepping solver on extreme impacts (unless dragged).
   const speedSq = vx * vx + vy * vy
   let speedClamped = false
   if (!Number.isFinite(speedSq)) {
     vx = 0
     vy = 0
     speedClamped = true
-  } else if (speedSq > maxSpeed * maxSpeed) {
+  } else if (!skipVelocityClamp && speedSq > maxSpeed * maxSpeed) {
     const scale = maxSpeed / Math.sqrt(speedSq)
     vx *= scale
     vy *= scale

@@ -12,6 +12,7 @@ import {
   evaluateOrderOffline,
   getCurrentOrder,
   getOrderById,
+  getOrderSoftHint,
   getPenaltyScenarioById,
   judgeOrderWithFallback,
   pickNextOrder,
@@ -56,28 +57,52 @@ describe('Quantum Orders, Penalty Scenarios, Offline Judge & Performances', () =
       assert.ok(categories.has(expectedCat), `Missing order category: ${expectedCat}`)
     }
 
-    // Guided first 3 orders: 0 & 1 fun non-office, 2 = ord_03_cheat_scanner
+    // Guided first 4 orders: 0 & 1 fun non-office, 2 = ord_03_cheat_scanner, 3 = ord_04_mini_orbit
     assert.notEqual(QUANTUM_ORDERS[0].category, 'office')
     assert.notEqual(QUANTUM_ORDERS[1].category, 'office')
     assert.equal(QUANTUM_ORDERS[2].id, 'ord_03_cheat_scanner')
     assert.equal(QUANTUM_ORDERS[2].category, 'scanner')
     assert.equal(QUANTUM_ORDERS[2].isScannerOrder, true)
     assert.ok(QUANTUM_ORDERS[2].prompt.includes('Чит-сканер'))
+
+    assert.equal(QUANTUM_ORDERS[3].id, 'ord_04_mini_orbit')
+    assert.equal(QUANTUM_ORDERS[3].category, 'space')
+    assert.equal(QUANTUM_ORDERS[3].hintMode, 'centrifuge')
+    assert.ok(QUANTUM_ORDERS[3].preferredBehaviors.includes('orbit'))
+    assert.ok(QUANTUM_ORDERS[3].preferredBehaviors.includes('gravity_well'))
   })
 
   it('getOrderById resolves known orders and returns null for unknown ids', () => {
     assert.equal(getOrderById('ord_03_cheat_scanner')?.id, 'ord_03_cheat_scanner')
+    assert.equal(getOrderById('ord_04_mini_orbit')?.id, 'ord_04_mini_orbit')
+    assert.equal(getOrderById('ord_13_ufo_parking'), null)
     assert.equal(getOrderById(QUANTUM_ORDERS[0].id)?.id, QUANTUM_ORDERS[0].id)
     assert.equal(getOrderById('nonexistent_order'), null)
     assert.equal(getOrderById(''), null)
   })
 
-  it('getCurrentOrder and pickNextOrder preserve guided 0..2 and rotate >= 3 without back-to-back repeats', () => {
+  it('getOrderSoftHint returns spoiler-free guidance for scanner and regular orders', () => {
+    const scannerOrder = getOrderById('ord_03_cheat_scanner')
+    assert.ok(scannerOrder)
+    const scannerHint = getOrderSoftHint(scannerOrder)
+    assert.ok(scannerHint.includes('ЧИТ-СКАН'))
+    assert.ok(scannerHint.includes('левый слот'))
+
+    const orbitOrder = getOrderById('ord_04_mini_orbit')
+    assert.ok(orbitOrder)
+    const orbitHint = getOrderSoftHint(orbitOrder)
+    assert.ok(orbitHint.includes(orbitOrder.prompt))
+    assert.ok(orbitHint.includes('Вихрь'))
+    assert.ok(orbitHint.includes('левый слот'))
+  })
+
+  it('getCurrentOrder and pickNextOrder preserve guided 0..3 and rotate >= 4 without back-to-back repeats', () => {
     assert.equal(getCurrentOrder(0).id, QUANTUM_ORDERS[0].id)
     assert.equal(getCurrentOrder(1).id, QUANTUM_ORDERS[1].id)
     assert.equal(getCurrentOrder(2).id, 'ord_03_cheat_scanner')
+    assert.equal(getCurrentOrder(3).id, 'ord_04_mini_orbit')
 
-    // Indices 3..19 visit all 17 non-guided orders without duplicates
+    // Indices 3..19 visit all 17 non-(0..2) orders without duplicates
     const firstPassIds = new Set<string>()
     for (let idx = 3; idx < QUANTUM_ORDERS.length; idx += 1) {
       const ord = getCurrentOrder(idx)
@@ -85,6 +110,15 @@ describe('Quantum Orders, Penalty Scenarios, Offline Judge & Performances', () =
       firstPassIds.add(ord.id)
     }
     assert.equal(firstPassIds.size, QUANTUM_ORDERS.length - 3)
+
+    // Indices 4..19 visit all 16 non-guided pool orders without duplicates
+    const poolPassIds = new Set<string>()
+    for (let idx = 4; idx < QUANTUM_ORDERS.length; idx += 1) {
+      const ord = getCurrentOrder(idx)
+      assert.equal(poolPassIds.has(ord.id), false, `Repeated order in pool pass at ${idx}: ${ord.id}`)
+      poolPassIds.add(ord.id)
+    }
+    assert.equal(poolPassIds.size, QUANTUM_ORDERS.length - 4)
 
     // Consecutive calls never repeat back-to-back across 60 indices
     let prevId = getCurrentOrder(0).id
