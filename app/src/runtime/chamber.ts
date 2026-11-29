@@ -4,12 +4,13 @@ import { PHYSICS_CONSTANTS } from '../domain/constants'
 import { TE_LAYOUT, TE_THEME } from './theme'
 import type { ChamberBounds } from './types'
 
-const TOP_HUD_MARGIN_PX = 168
-const BOTTOM_DOCK_MARGIN_PX = 146
+const DEFAULT_TOP_HUD_MARGIN_PX = 204
+const DEFAULT_BOTTOM_DOCK_MARGIN_PX = 160
 const SIDE_MARGIN_PX = TE_LAYOUT.hudSideInset
 const WALL_THICKNESS_PX = 120
+const MIN_CHAMBER_HEIGHT_PX = 220
 
-// Extra inner padding so Text2D name labels (below the orb) and glow sprites stay inside the blue frame.
+// Extra inner padding so Text2D name labels (below the orb) and glow sprites stay inside the chamber frame.
 const INNER_BOTTOM_PAD_PX = 24
 const INNER_TOP_PAD_PX = 6
 const INNER_SIDE_PAD_PX = 6
@@ -18,14 +19,21 @@ export function clampElementRadius(radius: number): number {
   return Math.max(16, Math.min(34, radius))
 }
 
-export function computeChamberBounds(screenWidth: number, screenHeight: number): ChamberBounds {
+export function computeChamberBounds(
+  screenWidth: number,
+  screenHeight: number,
+  topMarginPx: number = DEFAULT_TOP_HUD_MARGIN_PX,
+  bottomMarginPx: number = DEFAULT_BOTTOM_DOCK_MARGIN_PX,
+): ChamberBounds {
   const safeW = Math.max(280, screenWidth || 390)
   const safeH = Math.max(480, screenHeight || 844)
+  const safeTop = Math.max(120, Math.min(safeH - 180, topMarginPx))
+  const safeBottom = Math.max(110, Math.min(safeH - safeTop - MIN_CHAMBER_HEIGHT_PX, bottomMarginPx))
   const width = safeW - SIDE_MARGIN_PX * 2
-  const height = safeH - TOP_HUD_MARGIN_PX - BOTTOM_DOCK_MARGIN_PX
+  const height = Math.max(MIN_CHAMBER_HEIGHT_PX, safeH - safeTop - safeBottom)
 
-  // In Y-up world coordinates, a larger bottom dock shifts the chamber center upward (+Y).
-  const centerOffsetY = (BOTTOM_DOCK_MARGIN_PX - TOP_HUD_MARGIN_PX) * 0.5
+  // In Y-up world coordinates, a larger top HUD shifts the chamber center downward (-Y).
+  const centerOffsetY = (safeBottom - safeTop) * 0.5
   const halfW = width * 0.5
   const halfH = height * 0.5
 
@@ -41,6 +49,28 @@ export function computeChamberBounds(screenWidth: number, screenHeight: number):
     innerSidePad: INNER_SIDE_PAD_PX,
     innerTopPad: INNER_TOP_PAD_PX,
   }
+}
+
+export function applyChamberBounds(target: ChamberBounds, next: ChamberBounds): boolean {
+  const changed =
+    Math.abs(target.left - next.left) >= 1 ||
+    Math.abs(target.right - next.right) >= 1 ||
+    Math.abs(target.bottom - next.bottom) >= 1 ||
+    Math.abs(target.top - next.top) >= 1 ||
+    Math.abs(target.width - next.width) >= 1 ||
+    Math.abs(target.height - next.height) >= 1
+  if (!changed) return false
+  target.left = next.left
+  target.right = next.right
+  target.bottom = next.bottom
+  target.top = next.top
+  target.width = next.width
+  target.height = next.height
+  target.wallThickness = next.wallThickness
+  target.innerBottomPad = next.innerBottomPad
+  target.innerSidePad = next.innerSidePad
+  target.innerTopPad = next.innerTopPad
+  return true
 }
 
 export function createChamberWalls(scene: Scene2D, bounds: ChamberBounds): Node2D[] {
@@ -92,7 +122,7 @@ export function createChamberWalls(scene: Scene2D, bounds: ChamberBounds): Node2
   frame.z = 1
 
   scene.add(...walls, frame)
-  return walls
+  return [...walls, frame]
 }
 
 const EMERGENCY_SLOP_PX = 8

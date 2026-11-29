@@ -10,7 +10,7 @@ import {
 } from './src/domain/index'
 import type { SeedGraphData } from './src/domain/types'
 import { AudioManager } from './src/runtime/audio'
-import { computeChamberBounds, createChamberWalls } from './src/runtime/chamber'
+import { computeChamberBounds } from './src/runtime/chamber'
 import { ColliderGameSystem } from './src/runtime/colliderGame'
 import { MotionController } from './src/runtime/motion'
 import { TE_LAYOUT, TE_THEME } from './src/runtime/theme'
@@ -122,8 +122,6 @@ async function main(): Promise<void> {
     }
   })
 
-  createChamberWalls(scene, bounds)
-
   const clientId = loadOrCreateClientId()
   const transport = BACKEND_API_URL
     ? createLeCodesTransport({
@@ -142,6 +140,9 @@ async function main(): Promise<void> {
   // Start ambient audio and mark sceneOpened strictly inside scene.onOpen to avoid early onPause SIGSEGV race.
   scene.onOpen(() => {
     sceneOpened = true
+    if (device.width > 0 && device.height > 0) {
+      bgSprite.size = [device.width, device.height]
+    }
     try {
       audio.startAmbient()
     } catch {

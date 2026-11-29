@@ -53,11 +53,14 @@ import {
   type BehaviorCallbacks,
 } from './behaviors'
 import {
+  applyChamberBounds,
   CameraShakeController,
   clampBodyToChamber,
   clampBodyVelocity,
   clampElementRadius,
   clampPointToChamber,
+  computeChamberBounds,
+  createChamberWalls,
   HitStopController,
 } from './chamber'
 import { CollapseDirector, shareCollapseCard } from './collapse'
@@ -317,6 +320,20 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   private orbitTetherPath: Path2D | null = null
   private slowProgressPath: Path2D | null = null
   private overheatFramePath: Path2D | null = null
+  private chamberWallNodes: Node2D[] = []
+  private chamberLayoutDirty = false
+  private measuredScreenW = 0
+  private measuredScreenH = 0
+  private measuredTopMarginPx: number | undefined = undefined
+  private lastBottomBarTopPx = 0
+  private lastBottomBarHeightPx = 0
+  private readonly handleDeviceResize = (w: number, h: number): void => {
+    if (w > 0 && h > 0) {
+      this.measuredScreenW = w
+      this.measuredScreenH = h
+      this.chamberLayoutDirty = true
+    }
+  }
 
   onAttach(): void {
     this.shake = new CameraShakeController(0)
@@ -324,6 +341,11 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.collapse = new CollapseDirector(this.scene, this.bounds, this.atlas)
     this.performance = new PerformanceDirector(this.scene, this.bounds)
     this.hudSoundLabel.value = this.audio.isSoundEnabled() ? 'Звук' : 'Тихо'
+
+    this.measuredScreenW = device.width > 0 ? device.width : 0
+    this.measuredScreenH = device.height > 0 ? device.height : 0
+    this.chamberWallNodes = createChamberWalls(this.scene, this.bounds)
+    device.addEventListener('resize', this.handleDeviceResize)
 
     const innerBottom = this.bounds.bottom + this.bounds.innerBottomPad
     const innerTop = this.bounds.top - this.bounds.innerTopPad
@@ -492,6 +514,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
 
     // Spawn initial elements (or restore active penalty pair) strictly after scene.open() so Box2D initializes cleanly.
     this.scene.onOpen(() => {
+      this.syncChamberLayoutIfNeeded()
       if (!this.startersSpawned) {
         this.startersSpawned = true
         this.spawnInitialBodies()
@@ -500,6 +523,12 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   }
 
   onDetach(): void {
+    device.removeEventListener('resize', this.handleDeviceResize)
+    for (const node of this.chamberWallNodes) {
+      this.scene.remove(node)
+      node.destroy()
+    }
+    this.chamberWallNodes = []
     this.judgeRequestSeq += 1
     this.judgeInFlight = false
     if (this.collapsePulseAnim) {
@@ -3165,7 +3194,10 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         top: 'comfort-top',
       })
       .onLayout((box) => {
-        this.topPanelBottomPx.value = Math.max(120, Math.round(box.top + box.height + 8))
+        const topBottom = Math.max(120, Math.round(box.top + box.height + 8))
+        this.topPanelBottomPx.value = topBottom
+        this.measuredTopMarginPx = topBottom + 2
+        this.chamberLayoutDirty = true
       })
 
     // Animated non-blocking Thermal-Printer flavor toast positioned cleanly below topPanel (tap to dismiss)
@@ -3255,6 +3287,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     const flavorToast = UIWidget(toastDismissBtn)
       .named('hud_flavor_toast')
       .style({
+        display: 'none',
         left: TE_LAYOUT.hudSideInset,
         right: TE_LAYOUT.hudSideInset,
         top: () => this.topPanelBottomPx.value,
@@ -3262,6 +3295,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         transform: 'translateY(-12px)',
         pointerEvents: 'none',
         $visible: {
+          display: 'flex',
           opacity: 1,
           transform: 'translateY(0px)',
           pointerEvents: 'all',
@@ -3291,6 +3325,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         }),
     )
       .style({
+        display: 'none',
         left: TE_LAYOUT.hudSideInset + 8,
         right: TE_LAYOUT.hudSideInset + 8,
         bottom: () => this.bottomBarClearancePx.value,
@@ -3298,6 +3333,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         opacity: 0,
         transform: 'translateY(10px)',
         $visible: {
+          display: 'flex',
           opacity: 1,
           transform: 'translateY(0px)',
           duration: TE_MOTION.bannerEnterMs,
@@ -3617,10 +3653,13 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         bottom: 'comfort-bottom',
       })
       .onLayout((box) => {
+        this.lastBottomBarTopPx = box.top
+        this.lastBottomBarHeightPx = box.height
         const fallbackClearance = Math.round(box.height + TE_LAYOUT.comfortBottom + 10)
         const measuredFromBottom =
           device.height > 0 && box.top > 0 ? Math.round(device.height - box.top + 10) : 0
         this.bottomBarClearancePx.value = Math.max(124, fallbackClearance, measuredFromBottom)
+        this.chamberLayoutDirty = true
       })
 
     this.scene.widgets.append(
@@ -3691,7 +3730,115 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     }
   }
 
+  private syncChamberLayoutIfNeeded(): void {
+    const liveW = device.width > 0 ? device.width : this.measuredScreenW
+    const liveH = device.height > 0 ? device.height : this.measuredScreenH
+    if (liveW > 0 && liveW !== this.measuredScreenW) {
+      this.measuredScreenW = liveW
+      this.chamberLayoutDirty = true
+    }
+    if (liveH > 0 && liveH !== this.measuredScreenH) {
+      this.measuredScreenH = liveH
+      this.chamberLayoutDirty = true
+    }
+    if (!this.chamberLayoutDirty) {
+      return
+    }
+
+    const screenW = this.measuredScreenW
+    const screenH = this.measuredScreenH
+    if (screenW <= 0 || screenH <= 0) {
+      return
+    }
+    this.chamberLayoutDirty = false
+
+    let bottomMarginPx: number | undefined
+    if (this.lastBottomBarHeightPx > 0) {
+      const fallbackClearance = Math.round(this.lastBottomBarHeightPx + TE_LAYOUT.comfortBottom + 10)
+      const measuredFromBottom =
+        this.lastBottomBarTopPx > 0 ? Math.round(screenH - this.lastBottomBarTopPx + 10) : 0
+      const clearance = Math.max(124, fallbackClearance, measuredFromBottom)
+      this.bottomBarClearancePx.value = clearance
+      bottomMarginPx = clearance
+    }
+
+    const nextBounds = computeChamberBounds(
+      screenW,
+      screenH,
+      this.measuredTopMarginPx,
+      bottomMarginPx,
+    )
+
+    if (!applyChamberBounds(this.bounds, nextBounds)) {
+      return
+    }
+
+    for (const node of this.chamberWallNodes) {
+      this.scene.remove(node)
+      node.destroy()
+    }
+    this.chamberWallNodes = createChamberWalls(this.scene, this.bounds)
+
+    const centerX = (this.bounds.left + this.bounds.right) * 0.5
+    const centerY = (this.bounds.top + this.bounds.bottom) * 0.5
+
+    if (this.overheatFramePath) {
+      const wasVisible = this.overheatFramePath.visible
+      this.scene.remove(this.overheatFramePath)
+      this.overheatFramePath.destroy()
+      this.overheatFramePath = Path2D.roundRect([this.bounds.width, this.bounds.height], 24, {
+        position: [centerX, centerY],
+        stroke: { width: 4, units: 'px', color: TE_THEME.accent.danger },
+      })
+      this.overheatFramePath.z = 8
+      this.overheatFramePath.visible = wasVisible
+      this.scene.add(this.overheatFramePath)
+    }
+
+    if (this.dbgWallsPath) {
+      const wasVisible = this.dbgWallsPath.visible
+      const innerBottom = this.bounds.bottom + this.bounds.innerBottomPad
+      const innerTop = this.bounds.top - this.bounds.innerTopPad
+      const innerLeft = this.bounds.left + this.bounds.innerSidePad
+      const innerRight = this.bounds.right - this.bounds.innerSidePad
+      this.scene.remove(this.dbgWallsPath)
+      this.dbgWallsPath.destroy()
+      this.dbgWallsPath = Path2D.polygon(
+        [
+          [innerLeft, innerBottom],
+          [innerRight, innerBottom],
+          [innerRight, innerTop],
+          [innerLeft, innerTop],
+        ],
+        {
+          stroke: { width: 1.5, units: 'px', color: '#EF4444CC' },
+        },
+      )
+      this.dbgWallsPath.name = 'dbg_walls'
+      this.dbgWallsPath.z = 9
+      this.dbgWallsPath.visible = wasVisible
+      this.scene.add(this.dbgWallsPath)
+    }
+
+    const [ventX, ventY] = this.getVentSlotCenter()
+    if (this.ventPath) this.ventPath.position = [ventX, ventY]
+    if (this.ventIconA) this.ventIconA.position = [ventX, ventY + 11]
+    if (this.ventIconB) this.ventIconB.position = [ventX, ventY + 11]
+    if (this.ventSubLabel) this.ventSubLabel.position = [ventX, ventY - 15]
+
+    const [deliverX, deliverY] = this.getDeliverSlotCenter()
+    if (this.deliverGatePath) this.deliverGatePath.position = [deliverX, deliverY]
+    if (this.deliverIcon) this.deliverIcon.position = [deliverX, deliverY + 11]
+    if (this.deliverGateSubLabel) this.deliverGateSubLabel.position = [deliverX, deliverY - 15]
+
+    for (const body of this.bodies) {
+      if (body.inPlasma) continue
+      clampBodyToChamber(body.root, body.radius, this.bounds, FREE_FLIGHT_MAX_SPEED, body.isDragging)
+    }
+  }
+
   updateBefore(dt: number): void {
+    this.syncChamberLayoutIfNeeded()
     if (!this.startersSpawned) {
       this.startersSpawned = true
       this.spawnInitialBodies()
