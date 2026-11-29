@@ -50,6 +50,10 @@ const EMPTY_MESSAGES: Record<TrayFilter, string> = {
   recent: 'Новых и сканированных элементов пока нет — соедини шары в колбе или открой 📷 ЧИТ-СКАН.',
 }
 
+function normalizeSearchText(raw: string): string {
+  return raw.trim().toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ')
+}
+
 function isScannedElement(id: string): boolean {
   return id.startsWith('scan_') || id.startsWith('desk_')
 }
@@ -173,11 +177,19 @@ export function createElementTrayModal(options: {
   const feedChargesSig = signal<number>(0)
   const maxChargesSig = signal<number>(4)
   const activeFilterSig = signal<TrayFilter>('all')
+  const searchQuerySig = signal<string>('')
   const multiSpawnSig = signal<boolean>(false)
   const spawnHintSig = signal<string | null>(null)
 
   const close = (): void => {
     spawnHintSig.value = null
+    searchQuerySig.value = ''
+    try {
+      searchInput.value = ''
+      searchInput.blur()
+    } catch {
+      // Ignore if input is not mounted
+    }
     modal.hide()
   }
 
@@ -319,6 +331,75 @@ export function createElementTrayModal(options: {
       paddingVertical: 6,
     })
 
+  const searchInput = UIInput({
+    placeholder: 'Поиск по имени или описанию...',
+    placeholderColor: TE_THEME.text.muted,
+    type: 'search',
+    keyboardShrink: true,
+    keyboardDismiss: true,
+    autocorrect: false,
+    autocapitalize: 'none',
+    maxLength: 40,
+    fontSize: 12,
+    color: TE_THEME.text.primary,
+    backgroundColor: TE_THEME.bg.surface,
+    borderWidth: 1,
+    borderColor: TE_THEME.border.strong,
+    borderRadius: TE_THEME.radius.md,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    minHeight: 38,
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: 0,
+  })
+    .style({ enterKey: 'search' })
+    .named('tray_search_input')
+    .onChange((val) => {
+      searchQuerySig.value = val
+      spawnHintSig.value = null
+      scrollToTop()
+    })
+    .onSubmit(() => {
+      try {
+        searchInput.blur()
+      } catch {
+        // Ignore blur errors
+      }
+    })
+
+  const clearSearchBtn = UIButton(
+    UIText('×').style({
+      fontSize: 16,
+      fontWeight: 'bold',
+      color: TE_THEME.text.secondary,
+    }),
+  )
+    .named('tray_search_clear')
+    .style({
+      display: () => (searchQuerySig.value.length > 0 ? 'flex' : 'none'),
+      minWidth: 38,
+      minHeight: 38,
+      backgroundColor: TE_THEME.bg.surfaceElevated,
+      borderWidth: 1,
+      borderColor: TE_THEME.border.strong,
+      borderRadius: TE_THEME.radius.md,
+      justifyContent: 'center',
+      alignItems: 'center',
+      flexShrink: 0,
+      $pressed: TE_MOTION.pressed,
+    })
+    .onClick(() => {
+      searchInput.value = ''
+      searchQuerySig.value = ''
+      scrollToTop()
+    })
+
+  const searchRow = UIRow(searchInput, clearSearchBtn).style({
+    gap: 6,
+    alignItems: 'center',
+  })
+
   const filterRow = UIRow(
     FILTER_TABS.map((tab) =>
       UIButton(
@@ -415,6 +496,11 @@ export function createElementTrayModal(options: {
         $pressed: TE_MOTION.pressed,
       })
       .onClick(() => {
+        try {
+          searchInput.blur()
+        } catch {
+          // Ignore blur errors
+        }
         const spawned = options.onSpawn(el)
         if (spawned) {
           spawnHintSig.value = null
@@ -433,17 +519,33 @@ export function createElementTrayModal(options: {
 
   const gridScroll = UIScrollable(
     UIColumn(() => {
-      const filtered = filterTrayElements(
-        activeFilterSig.value,
-        elementsSig.value,
-        starterIdsSig.value,
-        recentIdsSig.value,
-      )
+      const q = normalizeSearchText(searchQuerySig.value)
+      const filtered =
+        q.length > 0
+          ? sortCuratedFirst(elementsSig.value).filter((el) => {
+              const behLabel = BEHAVIOR_META[el.behavior]?.labelRu ?? ''
+              return (
+                normalizeSearchText(el.name).includes(q) ||
+                normalizeSearchText(el.flavor).includes(q) ||
+                normalizeSearchText(el.code).includes(q) ||
+                normalizeSearchText(behLabel).includes(q)
+              )
+            })
+          : filterTrayElements(
+              activeFilterSig.value,
+              elementsSig.value,
+              starterIdsSig.value,
+              recentIdsSig.value,
+            )
 
       if (filtered.length === 0) {
+        const emptyText =
+          q.length > 0
+            ? `Ничего не найдено по запросу «${searchQuerySig.value.trim()}»`
+            : EMPTY_MESSAGES[activeFilterSig.value]
         return [
           UIBox(
-            UIText(EMPTY_MESSAGES[activeFilterSig.value]).style({
+            UIText(emptyText).style({
               fontSize: 12,
               color: TE_THEME.text.secondary,
               textAlign: 'center',
@@ -486,7 +588,7 @@ export function createElementTrayModal(options: {
     overscrollMode: 'absorb',
   })
 
-  const modal = UIModal(dragHandle, headerRow, statusHintBanner, filterRow, gridScroll)
+  const modal = UIModal(dragHandle, headerRow, statusHintBanner, searchRow, filterRow, gridScroll)
     .named('element_tray_modal')
     .style({
       left: 0,
@@ -526,6 +628,13 @@ export function createElementTrayModal(options: {
       maxChargesSig.value = Math.max(1, Math.round(maxCharges))
       feedChargesSig.value = Math.max(0, Math.round(feedCharges))
       activeFilterSig.value = 'all'
+      searchQuerySig.value = ''
+      try {
+        searchInput.value = ''
+        searchInput.blur()
+      } catch {
+        // Ignore before initial layout pass
+      }
       spawnHintSig.value = null
       scrollToTop()
       modal.show()

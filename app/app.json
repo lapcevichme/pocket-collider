@@ -7,7 +7,7 @@
     "camera": "*"
   },
   "android": {
-    "applicationId": "com.pocketcollider.app",
+    "applicationId": "com.lapcevichme.pocketcollider",
     "versionCode": 1,
     "sdk": "2.14.9",
     "variant": "auto"

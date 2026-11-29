@@ -285,18 +285,17 @@ export class TouchInputController {
           b.radius,
           this.bounds,
         )
+        const moveDist = Math.hypot(cx - active.targetX, cy - active.targetY)
+        const curFingerSpeed = Math.hypot(active.fingerVx, active.fingerVy)
+        if (moveDist < 2.2 && curFingerSpeed < 60) {
+          return
+        }
         const t = Date.now()
-        const dtMs = t - active.prevTimeMs
-        const moveDt = Math.max(0.004, dtMs / 1000)
+        const moveDt = Math.max(0.008, (t - active.prevTimeMs) / 1000)
         const instVx = (cx - active.prevTargetX) / moveDt
         const instVy = (cy - active.prevTargetY) / moveDt
-        if (dtMs >= 10) {
-          active.fingerVx = instVx
-          active.fingerVy = instVy
-        } else {
-          active.fingerVx = active.fingerVx * 0.35 + instVx * 0.65
-          active.fingerVy = active.fingerVy * 0.35 + instVy * 0.65
-        }
+        active.fingerVx = active.fingerVx * 0.45 + instVx * 0.55
+        active.fingerVy = active.fingerVy * 0.45 + instVy * 0.55
         active.prevTargetX = cx
         active.prevTargetY = cy
         active.prevTimeMs = t
@@ -547,10 +546,10 @@ export class TouchInputController {
       const phys = body.root.get(Physics2D)
       if (!phys) continue
 
-      if (nowMs - drag.prevTimeMs > FINGER_IDLE_TIMEOUT_MS) {
-        drag.fingerVx *= 0.25
-        drag.fingerVy *= 0.25
-        if (Math.hypot(drag.fingerVx, drag.fingerVy) < 10) {
+      if (nowMs - drag.prevTimeMs > 28) {
+        drag.fingerVx *= 0.2
+        drag.fingerVy *= 0.2
+        if (Math.hypot(drag.fingerVx, drag.fingerVy) < 15) {
           drag.fingerVx = 0
           drag.fingerVy = 0
         }
@@ -559,6 +558,7 @@ export class TouchInputController {
       const pos = body.root.position
       const dx = drag.targetX - pos.x
       const dy = drag.targetY - pos.y
+      const dist = Math.hypot(dx, dy)
       const fingerSpeed = Math.hypot(drag.fingerVx, drag.fingerVy)
 
       // Dampen bounce ONLY during slow gentle hold near a neighbor so fast flicks never bog down.
@@ -577,11 +577,22 @@ export class TouchInputController {
         }
       }
       const isGentleHold = nearNeighbor && fingerSpeed < PHYSICS_CONSTANTS.V_GENTLE
-      phys.bounce = isGentleHold ? GENTLE_BOUNCE : DRAG_BOUNCE
+      phys.bounce = isGentleHold || (dist < 8 && fingerSpeed < 60) ? GENTLE_BOUNCE : DRAG_BOUNCE
 
-      const followGain = isGentleHold ? 18 : Math.min(60, 0.85 / safeDt)
-      const vx = drag.fingerVx + dx * followGain
-      const vy = drag.fingerVy + dy * followGain
+      if (dist < 1.5 && fingerSpeed < 45) {
+        phys.velocity = [0, 0]
+        phys.awake = true
+        continue
+      }
+
+      const vx =
+        fingerSpeed < 80
+          ? (dx * 0.55) / safeDt
+          : (dx * 0.6) / safeDt + drag.fingerVx * 0.4
+      const vy =
+        fingerSpeed < 80
+          ? (dy * 0.55) / safeDt
+          : (dy * 0.6) / safeDt + drag.fingerVy * 0.4
       phys.velocity = [Number.isFinite(vx) ? vx : 0, Number.isFinite(vy) ? vy : 0]
       phys.awake = true
     }

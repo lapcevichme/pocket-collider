@@ -307,9 +307,11 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   private dbgTouchS2wMarker: Path2D | null = null
   private dbgBodyOverlays = new Map<number, { phys: Path2D; grab: Path2D }>()
   private ventPath: Path2D | null = null
-  private ventLabel: Text2D | null = null
+  private ventIconA: Path2D | null = null
+  private ventIconB: Path2D | null = null
+  private ventSubLabel: Text2D | null = null
   private deliverGatePath: Path2D | null = null
-  private deliverGateLabel: Text2D | null = null
+  private deliverIcon: Path2D | null = null
   private deliverGateSubLabel: Text2D | null = null
   private orbitProgressPath: Path2D | null = null
   private orbitTetherPath: Path2D | null = null
@@ -346,9 +348,9 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     const centerX = (this.bounds.left + this.bounds.right) * 0.5
     const centerY = (this.bounds.top + this.bounds.bottom) * 0.5
 
-    // Pre-allocate right-wall vent slot, top delivery gate, quest progress arcs, and overheat flash frame.
+    // Pre-allocate right-wall vent slot, left-wall delivery slot, quest progress arcs, and overheat flash frame.
     const [ventX, ventY] = this.getVentSlotCenter()
-    this.ventPath = Path2D.roundRect([42, 92], 12, {
+    this.ventPath = Path2D.roundRect([52, 92], 12, {
       position: [ventX, ventY],
       fill: '#EF444424',
       stroke: { width: 2, units: 'px', color: '#EF444499' },
@@ -356,19 +358,33 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.ventPath.z = 3
     this.ventPath.visible = false
 
-    this.ventLabel = new Text2D({
+    this.ventIconA = Path2D.line(
+      [[-6, -6], [6, 6]],
+      { width: 2.6, units: 'px', color: '#F87171CC', cap: 'round' },
+      { position: [ventX, ventY + 11], z: 4 },
+    )
+    this.ventIconA.visible = false
+
+    this.ventIconB = Path2D.line(
+      [[-6, 6], [6, -6]],
+      { width: 2.6, units: 'px', color: '#F87171CC', cap: 'round' },
+      { position: [ventX, ventY + 11], z: 4 },
+    )
+    this.ventIconB.visible = false
+
+    this.ventSubLabel = new Text2D({
       font: this.fonts.bold,
-      text: '✕',
-      fontSize: 18,
+      text: 'УБРАТЬ',
+      fontSize: 8,
       color: '#F87171CC',
       outline: { width: 0.12, color: TE_THEME.text.outline },
-      position: [ventX, ventY],
+      position: [ventX, ventY - 15],
       z: 4,
     })
-    this.ventLabel.visible = false
+    this.ventSubLabel.visible = false
 
     const [deliverX, deliverY] = this.getDeliverSlotCenter()
-    this.deliverGatePath = Path2D.roundRect([42, 92], 12, {
+    this.deliverGatePath = Path2D.roundRect([52, 92], 12, {
       position: [deliverX, deliverY],
       fill: '#4D9E7A28',
       stroke: { width: 2, units: 'px', color: '#4D9E7AAA' },
@@ -376,24 +392,20 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.deliverGatePath.z = 3
     this.deliverGatePath.visible = false
 
-    this.deliverGateLabel = new Text2D({
-      font: this.fonts.bold,
-      text: '✓',
-      fontSize: 18,
-      color: TE_THEME.accent.phosphor,
-      outline: { width: 0.12, color: TE_THEME.text.outline },
-      position: [deliverX, deliverY + 10],
-      z: 4,
-    })
-    this.deliverGateLabel.visible = false
+    this.deliverIcon = Path2D.line(
+      [[-7, 1], [-2, -4], [7, 6]],
+      { width: 2.6, units: 'px', color: TE_THEME.accent.phosphor, cap: 'round', join: 'round' },
+      { position: [deliverX, deliverY + 11], z: 4 },
+    )
+    this.deliverIcon.visible = false
 
     this.deliverGateSubLabel = new Text2D({
       font: this.fonts.bold,
       text: 'СДАТЬ',
-      fontSize: 8.5,
+      fontSize: 8,
       color: TE_THEME.accent.phosphor,
       outline: { width: 0.12, color: TE_THEME.text.outline },
-      position: [deliverX, deliverY - 14],
+      position: [deliverX, deliverY - 15],
       z: 4,
     })
     this.deliverGateSubLabel.visible = false
@@ -434,9 +446,11 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
 
     this.scene.add(
       this.ventPath,
-      this.ventLabel,
+      this.ventIconA,
+      this.ventIconB,
+      this.ventSubLabel,
       this.deliverGatePath,
-      this.deliverGateLabel,
+      this.deliverIcon,
       this.deliverGateSubLabel,
       this.orbitTetherPath,
       this.orbitProgressPath,
@@ -505,9 +519,11 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       this.dbgTouchWorldMarker,
       this.dbgTouchS2wMarker,
       this.ventPath,
-      this.ventLabel,
+      this.ventIconA,
+      this.ventIconB,
+      this.ventSubLabel,
       this.deliverGatePath,
-      this.deliverGateLabel,
+      this.deliverIcon,
       this.deliverGateSubLabel,
       this.orbitProgressPath,
       this.orbitTetherPath,
@@ -524,9 +540,11 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.dbgTouchWorldMarker = null
     this.dbgTouchS2wMarker = null
     this.ventPath = null
-    this.ventLabel = null
+    this.ventIconA = null
+    this.ventIconB = null
+    this.ventSubLabel = null
     this.deliverGatePath = null
-    this.deliverGateLabel = null
+    this.deliverIcon = null
     this.deliverGateSubLabel = null
     this.orbitProgressPath = null
     this.orbitTetherPath = null
@@ -759,9 +777,11 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     this.ventHighlighted = false
     this.deliverHighlighted = false
     if (this.ventPath) this.ventPath.visible = false
-    if (this.ventLabel) this.ventLabel.visible = false
+    if (this.ventIconA) this.ventIconA.visible = false
+    if (this.ventIconB) this.ventIconB.visible = false
+    if (this.ventSubLabel) this.ventSubLabel.visible = false
     if (this.deliverGatePath) this.deliverGatePath.visible = false
-    if (this.deliverGateLabel) this.deliverGateLabel.visible = false
+    if (this.deliverIcon) this.deliverIcon.visible = false
     if (this.deliverGateSubLabel) this.deliverGateSubLabel.visible = false
     if (this.orbitTetherPath) this.orbitTetherPath.visible = false
     if (this.orbitProgressPath) this.orbitProgressPath.visible = false
@@ -1329,23 +1349,23 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   private getVentSlotCenter(): [number, number] {
     const innerRight = this.bounds.right - this.bounds.innerSidePad
     const centerY = (this.bounds.top + this.bounds.bottom) * 0.5
-    return [innerRight - 25, centerY]
+    return [innerRight - 29, centerY]
   }
 
   private getDeliverSlotCenter(): [number, number] {
     const innerLeft = this.bounds.left + this.bounds.innerSidePad
     const centerY = (this.bounds.top + this.bounds.bottom) * 0.5
-    return [innerLeft + 25, centerY]
+    return [innerLeft + 29, centerY]
   }
 
   private isPointInVentZone(worldX: number, worldY: number): boolean {
     const [ventX, ventY] = this.getVentSlotCenter()
-    return Math.abs(worldX - ventX) <= 38 && Math.abs(worldY - ventY) <= 56
+    return Math.abs(worldX - ventX) <= 42 && Math.abs(worldY - ventY) <= 56
   }
 
   private isPointInDeliverZone(worldX: number, worldY: number): boolean {
     const [deliverX, deliverY] = this.getDeliverSlotCenter()
-    return Math.abs(worldX - deliverX) <= 38 && Math.abs(worldY - deliverY) <= 56
+    return Math.abs(worldX - deliverX) <= 42 && Math.abs(worldY - deliverY) <= 56
   }
 
   private handleDragRelease(
@@ -3783,7 +3803,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       }
     }
 
-    // 3.5 Vent zone slot + Top Green Delivery Gate visibility while dragging + overheat flash timer
+    // 3.5 Side slots (Vent right / Deliver left) visibility while dragging + overheat flash timer
     const hasDrag = this.input.hasActiveDrag()
     const inPenalty = this.isPenaltyActive()
     if (this.ventPath) {
@@ -3791,8 +3811,14 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       if (this.ventPath.visible !== showVent) {
         this.ventPath.visible = showVent
       }
-      if (this.ventLabel && this.ventLabel.visible !== showVent) {
-        this.ventLabel.visible = showVent
+      if (this.ventIconA && this.ventIconA.visible !== showVent) {
+        this.ventIconA.visible = showVent
+      }
+      if (this.ventIconB && this.ventIconB.visible !== showVent) {
+        this.ventIconB.visible = showVent
+      }
+      if (this.ventSubLabel && this.ventSubLabel.visible !== showVent) {
+        this.ventSubLabel.visible = showVent
       }
       if (showVent) {
         const nearVent = this.input
@@ -3803,27 +3829,43 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
           if (nearVent) {
             this.vibrate('tick')
           }
+          const iconStroke = {
+            width: 2.6,
+            units: 'px' as const,
+            color: nearVent ? '#FEE2E2FF' : '#F87171CC',
+            cap: 'round' as const,
+          }
           this.ventPath.stroke = {
             width: nearVent ? 3 : 2,
             units: 'px',
             color: nearVent ? '#F87171FF' : '#EF444499',
           }
           this.ventPath.fill = nearVent ? '#EF444455' : '#EF444424'
-          if (this.ventLabel) {
-            this.ventLabel.color = nearVent ? '#FEE2E2FF' : '#F87171CC'
+          if (this.ventIconA) this.ventIconA.stroke = iconStroke
+          if (this.ventIconB) this.ventIconB.stroke = iconStroke
+          if (this.ventSubLabel) {
+            this.ventSubLabel.color = nearVent ? '#FEE2E2FF' : '#F87171CC'
           }
         }
       } else if (this.ventHighlighted) {
         this.ventHighlighted = false
+        const iconStroke = {
+          width: 2.6,
+          units: 'px' as const,
+          color: '#F87171CC',
+          cap: 'round' as const,
+        }
         this.ventPath.stroke = { width: 2, units: 'px', color: '#EF444499' }
         this.ventPath.fill = '#EF444424'
-        if (this.ventLabel) {
-          this.ventLabel.color = '#F87171CC'
+        if (this.ventIconA) this.ventIconA.stroke = iconStroke
+        if (this.ventIconB) this.ventIconB.stroke = iconStroke
+        if (this.ventSubLabel) {
+          this.ventSubLabel.color = '#F87171CC'
         }
       }
     }
 
-    if (this.deliverGatePath && this.deliverGateLabel) {
+    if (this.deliverGatePath) {
       const showDeliver =
         hasDrag &&
         !this.judgeInFlight &&
@@ -3832,10 +3874,8 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         this.isOnboardingComplete()
       if (this.deliverGatePath.visible !== showDeliver) {
         this.deliverGatePath.visible = showDeliver
-        this.deliverGateLabel.visible = showDeliver
-        if (this.deliverGateSubLabel) {
-          this.deliverGateSubLabel.visible = showDeliver
-        }
+        if (this.deliverIcon) this.deliverIcon.visible = showDeliver
+        if (this.deliverGateSubLabel) this.deliverGateSubLabel.visible = showDeliver
       }
       if (showDeliver) {
         const nearDeliver = this.input
@@ -3846,24 +3886,39 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
           if (nearDeliver) {
             this.vibrate('tick')
           }
+          const iconColor = nearDeliver ? TE_THEME.text.primary : TE_THEME.accent.phosphor
           this.deliverGatePath.stroke = {
             width: nearDeliver ? 3 : 2,
             units: 'px',
             color: nearDeliver ? '#6EE7B7FF' : '#4D9E7AAA',
           }
           this.deliverGatePath.fill = nearDeliver ? '#4D9E7A66' : '#4D9E7A28'
-          this.deliverGateLabel.color = nearDeliver ? TE_THEME.text.primary : TE_THEME.accent.phosphor
+          if (this.deliverIcon) {
+            this.deliverIcon.stroke = {
+              width: 2.6,
+              units: 'px',
+              color: iconColor,
+              cap: 'round',
+              join: 'round',
+            }
+          }
           if (this.deliverGateSubLabel) {
-            this.deliverGateSubLabel.color = nearDeliver
-              ? TE_THEME.text.primary
-              : TE_THEME.accent.phosphor
+            this.deliverGateSubLabel.color = iconColor
           }
         }
       } else if (this.deliverHighlighted) {
         this.deliverHighlighted = false
         this.deliverGatePath.stroke = { width: 2, units: 'px', color: '#4D9E7AAA' }
         this.deliverGatePath.fill = '#4D9E7A28'
-        this.deliverGateLabel.color = TE_THEME.accent.phosphor
+        if (this.deliverIcon) {
+          this.deliverIcon.stroke = {
+            width: 2.6,
+            units: 'px',
+            color: TE_THEME.accent.phosphor,
+            cap: 'round',
+            join: 'round',
+          }
+        }
         if (this.deliverGateSubLabel) {
           this.deliverGateSubLabel.color = TE_THEME.accent.phosphor
         }
