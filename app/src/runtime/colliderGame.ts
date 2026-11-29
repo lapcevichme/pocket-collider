@@ -91,8 +91,8 @@ import type {
 const SHOW_DEBUG_HUD = false
 const ARC_SEGMENTS = 18
 const IDLE_HINT_COOLDOWN_MS = 4500
-const VORTEX_CORE_RADIUS_PX = 145
-const VORTEX_MERGE_CONTACT_MS = 260
+const VORTEX_CORE_RADIUS_PX = 190
+const VORTEX_MERGE_CONTACT_MS = 130
 const EARTH_GRAVITY_PX = 980
 const DEFAULT_BOUNCE_RESTITUTION = 0.78
 const EXPLOSIVE_BOUNCE_RESTITUTION = 0.89
@@ -200,6 +200,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     bodyA: ColliderBody
     bodyB: ColliderBody
     chainSparkSourceId: string | null
+    condition?: Condition
   }> = []
   private pendingBounceBoosts: ColliderBody[] = []
   private effects: TransientEffect[] = []
@@ -991,7 +992,9 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
           this.seed.starters,
         )
         this.persistProgression()
-        this.refreshHudFromProgression()
+        if (!attemptResult.orderAdvanced) {
+          this.refreshHudFromProgression()
+        }
 
         if (attemptResult.isStrike) {
           this.vibrate('heavy')
@@ -1013,6 +1016,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   }
 
   private handleAfterJudgeModal(): void {
+    this.refreshHudFromProgression()
     const snap = this.progression.getState()
     if (snap.activePenaltyId !== null) {
       const scenario = getPenaltyScenarioById(snap.activePenaltyId)
@@ -1505,6 +1509,42 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     const impactThreshold =
       activeMutator === 'heavy_anvil' ? HEAVY_ANVIL_IMPACT_SPEED : PHYSICS_CONSTANTS.V_IMPACT
 
+    // Route energetic Vortex core collisions to 'centrifuge' so 'impact' never steals the burst.
+    const vortexWantsMerge =
+      this.vortex.activeRemainingMs > 0 &&
+      this.vortex.mergesInCycle < PHYSICS_CONSTANTS.CENTRIFUGE_MAX_MERGES_PER_CYCLE
+    if (
+      vortexWantsMerge &&
+      !this.isImmune(bodyA, nowMs) &&
+      !this.isImmune(bodyB, nowMs) &&
+      this.plasmas.length < PHYSICS_CONSTANTS.MAX_PARALLEL_PLASMAS
+    ) {
+      const centerX = (this.bounds.left + this.bounds.right) * 0.5
+      const centerY = (this.bounds.top + this.bounds.bottom) * 0.5
+      const coreZoneSq = (VORTEX_CORE_RADIUS_PX * 1.4) ** 2
+      const posA = bodyA.root.position
+      const posB = bodyB.root.position
+      const inCoreZone =
+        (posA.x - centerX) ** 2 + (posA.y - centerY) ** 2 <= coreZoneSq &&
+        (posB.x - centerX) ** 2 + (posB.y - centerY) ** 2 <= coreZoneSq
+      if (inCoreZone && (relSpeed >= 120 || relSpeed >= impactThreshold)) {
+        const alreadyQueued = this.pendingImpactPlasmas.some(
+          (item) =>
+            (item.bodyA.instanceId === bodyA.instanceId && item.bodyB.instanceId === bodyB.instanceId) ||
+            (item.bodyA.instanceId === bodyB.instanceId && item.bodyB.instanceId === bodyA.instanceId),
+        )
+        if (!alreadyQueued) {
+          this.pendingImpactPlasmas.push({
+            bodyA,
+            bodyB,
+            chainSparkSourceId: null,
+            condition: 'centrifuge',
+          })
+        }
+        return
+      }
+    }
+
     // High-energy impact synthesis: enqueue for updateBefore() instead of disabling Physics2D inside Box2D enter callback.
     if (
       relSpeed >= impactThreshold &&
@@ -1524,7 +1564,7 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         } else if (nowMs <= bodyB.sparkBoostedUntilMs && bodyB.sparkSourceElementId) {
           chainSparkSourceId = bodyB.sparkSourceElementId
         }
-        this.pendingImpactPlasmas.push({ bodyA, bodyB, chainSparkSourceId })
+        this.pendingImpactPlasmas.push({ bodyA, bodyB, chainSparkSourceId, condition: 'impact' })
       }
       return
     }
@@ -1892,6 +1932,21 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
   }
 
   private updateGentlePairs(dt: number, nowMs: number): void {
+    // Pause gentle charging during an active Vortex burst so centrifuge owns the merge.
+    if (
+      this.vortex.activeRemainingMs > 0 &&
+      this.vortex.mergesInCycle < PHYSICS_CONSTANTS.CENTRIFUGE_MAX_MERGES_PER_CYCLE
+    ) {
+      for (const pair of this.gentlePairs.values()) {
+        if (pair.arcPath) {
+          this.scene.remove(pair.arcPath)
+          pair.arcPath.destroy()
+        }
+      }
+      this.gentlePairs.clear()
+      return
+    }
+
     const dtMs = dt * 1000
     const seenKeys = new Set<string>()
 
@@ -2004,6 +2059,12 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
     ) {
       return
     }
+    const freeBodies = this.bodies.filter((b) => !b.inPlasma)
+    if (freeBodies.length < 2) {
+      this.vibrate('tick')
+      this.showBanner('Для Вихря нужно минимум 2 шара — выпусти из дока!', 2000)
+      return
+    }
     this.vortex.activeRemainingMs = PHYSICS_CONSTANTS.CENTRIFUGE_BURST_MS
     this.vortex.mergesInCycle = 0
     this.vortex.bestPairKey = null
@@ -2043,8 +2104,9 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
 
       const isTurboVortex = this.progression.getState().activeMutatorId === 'turbo_vortex'
       const vortexScale = isTurboVortex ? 1.6 : 1.0
+      const damp = Math.max(0, 1 - 2.6 * dt)
 
-      // Apply tangential + centripetal swirl to all free bodies.
+      // Apply convergent spiral-in damping + centripetal pull so bodies meet reliably at the eye.
       for (const body of this.bodies) {
         if (body.inPlasma || body.isDragging) continue
         const phys = body.root.get(Physics2D)
@@ -2059,20 +2121,54 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
         const ty = nx
 
         const vel = phys.velocity
-        const pull = 560 * vortexScale * dt
-        const swirl = 420 * vortexScale * dt
+        const pull = (760 + dist * 2.4) * vortexScale * dt
+        const swirl = Math.min(320, dist * 1.65) * vortexScale * dt
         phys.velocity = clampVelocityVec(
-          vel.x + nx * pull + tx * swirl,
-          vel.y + ny * pull + ty * swirl,
+          vel.x * damp + nx * pull + tx * swirl,
+          vel.y * damp + ny * pull + ty * swirl,
         )
         phys.awake = true
       }
 
-      // Track best pair in the core; merge at most 1 pair per burst cycle.
+      // Gently attract the 2 eligible bodies closest to center toward their midpoint, then merge best core pair.
       if (
         this.vortex.mergesInCycle < PHYSICS_CONSTANTS.CENTRIFUGE_MAX_MERGES_PER_CYCLE &&
         this.plasmas.length < PHYSICS_CONSTANTS.MAX_PARALLEL_PLASMAS
       ) {
+        const eligible: Array<{ body: ColliderBody; distSq: number }> = []
+        for (const body of this.bodies) {
+          if (body.inPlasma || body.isDragging || this.isImmune(body, nowMs)) continue
+          const p = body.root.position
+          const dSq = (p.x - centerX) ** 2 + (p.y - centerY) ** 2
+          eligible.push({ body, distSq: dSq })
+        }
+        if (eligible.length >= 2) {
+          eligible.sort((left, right) => left.distSq - right.distSq)
+          const pairA = eligible[0].body
+          const pairB = eligible[1].body
+          const pA = pairA.root.position
+          const pB = pairB.root.position
+          const midX = (pA.x + pB.x) * 0.5
+          const midY = (pA.y + pB.y) * 0.5
+          const attractStep = 260 * vortexScale * dt
+          const pullTowardMid = (target: ColliderBody, txPos: number, tyPos: number): void => {
+            const phys = target.root.get(Physics2D)
+            if (!phys) return
+            const dxM = midX - txPos
+            const dyM = midY - tyPos
+            const dM = Math.sqrt(dxM * dxM + dyM * dyM)
+            if (dM < 2) return
+            const v = phys.velocity
+            phys.velocity = clampVelocityVec(
+              v.x + (dxM / dM) * attractStep,
+              v.y + (dyM / dM) * attractStep,
+            )
+            phys.awake = true
+          }
+          pullTowardMid(pairA, pA.x, pA.y)
+          pullTowardMid(pairB, pB.x, pB.y)
+        }
+
         let closestA: ColliderBody | null = null
         let closestB: ColliderBody | null = null
         let closestDistSq = Infinity
@@ -2087,9 +2183,10 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
             const b = this.bodies[j]
             if (b.inPlasma || this.isImmune(b, nowMs)) continue
             const pb = b.root.position
+            if ((pb.x - centerX) ** 2 + (pb.y - centerY) ** 2 > VORTEX_CORE_RADIUS_PX ** 2) continue
             const dx = pb.x - pa.x
             const dy = pb.y - pa.y
-            const maxTouch = (a.radius + b.radius) * 1.45
+            const maxTouch = (a.radius + b.radius) * 1.75
             const dSq = dx * dx + dy * dy
             if (dSq <= maxTouch * maxTouch && dSq < closestDistSq) {
               closestDistSq = dSq
@@ -2114,6 +2211,8 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
             this.vortex.mergesInCycle += 1
             this.startPlasma(closestA, closestB, 'centrifuge')
           }
+        } else {
+          this.vortex.bestPairContactMs = Math.max(0, this.vortex.bestPairContactMs - dtMs * 1.5)
         }
       }
 
@@ -2164,7 +2263,12 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       )
       phys.awake = true
     }
+    const hadBannerBefore = this.bannerRemainingMs
+    const prevText = this.hudBanner.value
     this.emitPhysicsEvent({ type: 'overheat_shake' })
+    if (this.bannerRemainingMs <= 0 || (this.bannerRemainingMs === hadBannerBefore && this.hudBanner.value === prevText)) {
+      this.showBanner('🔥 Перегрев реактора от встряски!', 1800)
+    }
   }
 
   private resetChamber(): void {
@@ -3070,9 +3174,21 @@ export class ColliderGameSystem extends System<'colliderGame', Scene2D> {
       const pending = this.pendingImpactPlasmas.shift()
       if (!pending) continue
       const { bodyA, bodyB, chainSparkSourceId } = pending
+      const cond: Condition = pending.condition ?? 'impact'
       if (this.plasmas.length >= PHYSICS_CONSTANTS.MAX_PARALLEL_PLASMAS) continue
       if (bodyA.inPlasma || bodyB.inPlasma) continue
       if (!this.bodies.includes(bodyA) || !this.bodies.includes(bodyB)) continue
+
+      if (cond === 'centrifuge') {
+        if (this.vortex.mergesInCycle >= PHYSICS_CONSTANTS.CENTRIFUGE_MAX_MERGES_PER_CYCLE) continue
+        const midX = (bodyA.root.position.x + bodyB.root.position.x) * 0.5
+        const midY = (bodyA.root.position.y + bodyB.root.position.y) * 0.5
+        this.vortex.mergesInCycle += 1
+        this.vibrate('medium')
+        this.spawnShockwave(midX, midY, TE_THEME.accent.signal, 22, 2.4, 240)
+        this.startPlasma(bodyA, bodyB, 'centrifuge', null)
+        continue
+      }
 
       const midX = (bodyA.root.position.x + bodyB.root.position.x) * 0.5
       const midY = (bodyA.root.position.y + bodyB.root.position.y) * 0.5

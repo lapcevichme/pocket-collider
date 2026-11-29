@@ -242,7 +242,7 @@ export function createJudgeModal(callbacks: {
     if (attempt.isDuplicate) {
       return '⚠ ДУБЛЬ В ЗАКАЗЕ (-1 ЛАМПА ТЕРПЕНИЯ)'
     }
-    return '⚠ НЕЗАЧЁТ (-1 ЛАМПА ТЕРПЕНИЯ)'
+    return '⚠ ПРОВАЛ ЗАКАЗА (-1 ЛАМПА ТЕРПЕНИЯ)'
   }
 
   const primaryButtonText = () => {

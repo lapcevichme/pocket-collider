@@ -650,8 +650,37 @@ describe('ProgressionEngine', () => {
     assert.equal(dupRes.isStrike, true)
     assert.equal(dupRes.isRawStarter, false)
     assert.equal(dupRes.isDuplicate, true)
+    assert.equal(dupRes.isFail, true)
     assert.equal(dupRes.patienceRemaining, 2)
     assert.equal(dupRes.resonanceDelta, -5)
+
+    // Crafted non-starter, non-duplicate element judged as 'fail' (score < 39) is a strike (-5%, keeps order)
+    const failEngine = createProgressionEngine({
+      seed,
+      savedJson: JSON.stringify({
+        resonance: 30,
+        orderPatience: 3,
+        orderSubmittedIds: [],
+      }),
+    })
+    const failOrderId = failEngine.getState().currentOrderId
+    const failRes = failEngine.applyOrderAttempt(failOrderId, crafted, {
+      score: 12,
+      verdict: 'Антиматерия в шкафу — пересдача!',
+      reaction_tag: 'fail',
+      resonance_bonus: 7,
+    })
+    assert.equal(failRes.accepted, false)
+    assert.equal(failRes.isStrike, true)
+    assert.equal(failRes.isRawStarter, false)
+    assert.equal(failRes.isDuplicate, false)
+    assert.equal(failRes.isFail, true)
+    assert.equal(failRes.orderAdvanced, false)
+    assert.equal(failRes.patienceRemaining, 2)
+    assert.equal(failRes.resonanceDelta, -5)
+    assert.equal(failRes.penaltyPercent, 5)
+    assert.equal(failRes.snapshot.resonance, 25)
+    assert.equal(failRes.snapshot.currentOrderId, failOrderId)
 
     // recentJudgeVerdicts capped at 5 & skipCurrentOrder resets patience + rotates without repeat
     const verEngine = createProgressionEngine({ seed })

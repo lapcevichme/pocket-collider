@@ -1035,7 +1035,12 @@ export function createProgressionEngine(config: {
 
     const isRawStarter = effectiveStarters.indexOf(element.id) !== -1
     const isDuplicate = state.orderSubmittedIds.indexOf(element.id) !== -1
-    const isStrike = isRawStarter || isDuplicate
+    const isFail =
+      judgeResult.reaction_tag === 'fail' ||
+      (typeof judgeResult.score === 'number' &&
+        Number.isFinite(judgeResult.score) &&
+        judgeResult.score < 39)
+    const isStrike = isRawStarter || isDuplicate || isFail
 
     pushRecentVerdict(judgeResult.verdict)
 
@@ -1072,6 +1077,7 @@ export function createProgressionEngine(config: {
         isStrike: true,
         isRawStarter,
         isDuplicate,
+        isFail,
         patienceRemaining: state.orderPatience,
         resonanceDelta,
         penaltyPercent,
@@ -1102,6 +1108,7 @@ export function createProgressionEngine(config: {
       isStrike: false,
       isRawStarter: false,
       isDuplicate: false,
+      isFail: false,
       patienceRemaining: state.orderPatience,
       resonanceDelta,
       penaltyPercent: 0,

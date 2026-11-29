@@ -299,6 +299,7 @@ export interface OrderPenaltyResult {
   isStrike: boolean
   isRawStarter: boolean
   isDuplicate: boolean
+  isFail: boolean
   patienceRemaining: number
   resonanceDelta: number
   penaltyPercent: 0 | 5 | 10
