@@ -7,6 +7,7 @@ import {
   createProgressionEngine,
   generateLocalFallback,
   getCuratedDiscoveryStats,
+  getOnboardingGoal,
   getQuestCoachStep,
   getStarterTripletMatrix,
   isFallbackElement,
@@ -334,5 +335,56 @@ describe('questCoach & domain v2 helpers', () => {
     assert.equal(updatedStats.formulasDiscovered, 2)
     assert.equal(updatedStats.artifactsUnlocked, 1)
     assert.equal(updatedStats.artifactsTotal, seed.super_artifacts.length)
+  })
+
+  it('guides Onboarding Protocol 4/4 sequentially through gentle -> impact -> centrifuge -> shake -> complete', () => {
+    const engine = createProgressionEngine({ seed })
+
+    const g1 = getOnboardingGoal(engine.getState())
+    assert.equal(g1.isComplete, false)
+    assert.equal(g1.stepId, 'gentle')
+    assert.equal(g1.stepNumber, 1)
+    assert.equal(g1.totalSteps, 4)
+    assert.equal(g1.completedCount, 0)
+    assert.ok(g1.shortPrompt.includes('Вода') && g1.shortPrompt.includes('Земля') && g1.shortPrompt.includes('Грязь'))
+
+    recordSeedDiscovery(engine, nonStarters[0], starterEls[0], starterEls[2], 'gentle')
+    const g2 = getOnboardingGoal(engine.getState())
+    assert.equal(g2.isComplete, false)
+    assert.equal(g2.stepId, 'impact')
+    assert.equal(g2.stepNumber, 2)
+    assert.equal(g2.completedCount, 1)
+    assert.ok(g2.shortPrompt.includes('Огонь') && g2.shortPrompt.includes('Воздух') && g2.shortPrompt.includes('Плазма'))
+
+    recordSeedDiscovery(engine, nonStarters[1], starterEls[1], starterEls[3], 'impact')
+    const g3 = getOnboardingGoal(engine.getState())
+    assert.equal(g3.isComplete, false)
+    assert.equal(g3.stepId, 'centrifuge')
+    assert.equal(g3.stepNumber, 3)
+    assert.equal(g3.completedCount, 2)
+    assert.ok(g3.shortPrompt.includes('Вихрь'))
+
+    engine.recordPhysicsEvent(
+      {
+        type: 'centrifuge_merged',
+        aId: starterEls[0].id,
+        bId: starterEls[1].id,
+        resultElementId: nonStarters[2].id,
+      },
+      1000,
+    )
+    const g4 = getOnboardingGoal(engine.getState())
+    assert.equal(g4.isComplete, false)
+    assert.equal(g4.stepId, 'shake')
+    assert.equal(g4.stepNumber, 4)
+    assert.equal(g4.completedCount, 3)
+    assert.ok(g4.title.includes('Встряск'))
+
+    engine.recordPhysicsEvent({ type: 'overheat_shake' }, 2000)
+    const gDone = getOnboardingGoal(engine.getState())
+    assert.equal(gDone.isComplete, true)
+    assert.equal(gDone.stepId, null)
+    assert.equal(gDone.stepNumber, 4)
+    assert.equal(gDone.completedCount, 4)
   })
 })

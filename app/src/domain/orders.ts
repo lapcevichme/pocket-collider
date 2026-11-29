@@ -1,209 +1,395 @@
-// Pure TypeScript Quantum Orders, sarcastic offline Judge, and physical performance selector.
+// Pure TypeScript Quantum Orders, sarcastic offline Judge, Penalty Scenarios, and physical performance selector.
 // Zero external npm imports, zero LeCodes SDK globals, no Intl/localeCompare, no top-level await.
 
+import { JUDGE_PATIENCE } from './constants'
 import type {
   Condition,
   ElementDef,
+  JudgeApiRequest,
   JudgeApiResponse,
+  JudgeAttemptContext,
   JudgeReactionTag,
   OrderDef,
+  PenaltyScenarioDef,
+  PenaltyScenarioId,
   PerformanceEffectDef,
   PerformanceEffectId,
   ReactionTransport,
 } from './types'
 
 export const QUANTUM_ORDERS: readonly OrderDef[] = [
+  // Guided #1 (index 0): fun non-office kitchen order
   {
-    id: 'ord_01_monday',
-    caller: 'Офис-страдалец',
-    prompt: 'Срочно! Нужно пережить понедельник без единой капли кофе!',
-    shortPrompt: 'Пережить понедельник без кофе',
-    hintMode: 'gentle',
-    preferredBehaviors: ['chain_spark', 'time_slow', 'orbit'],
-    preferredKeywords: ['энерг', 'бодр', 'эспрессо', 'ток', 'молн', 'сон', 'будиль', 'дзен', 'отпуск', 'пятниц'],
-    antiKeywords: ['дедлайн', 'понедельн', 'боль', 'тоск'],
-  },
-  {
-    id: 'ord_02_spider',
+    id: 'ord_01_spider',
     caller: 'Кухонный десант',
-    prompt: 'На кухне паук размером с кота! Реши проблему, но не сожги квартиру!',
-    shortPrompt: 'Паук с кота: реши, но без пожара',
+    prompt: 'На кухне паук размером с тапок! Обезвредь его, только не сожги квартиру!',
+    shortPrompt: 'Паук на кухне — обезвредь без пожара',
     hintMode: 'impact',
+    category: 'kitchen',
     preferredBehaviors: ['repel', 'time_slow', 'orbit'],
-    preferredKeywords: ['тапок', 'пылесос', 'крик', 'короб', 'кот', 'замор', 'лед', 'щит', 'катапульт', 'швабр'],
-    antiKeywords: ['огонь', 'пожар', 'пепел', 'лава', 'пламя', 'взрыв', 'угл'],
+    preferredKeywords: [
+      'ветер',
+      'ураган',
+      'волн',
+      'тапок',
+      'пылесос',
+      'кот',
+      'айсберг',
+      'лед',
+      'грязь',
+      'щит',
+      'туман',
+      'швабр',
+    ],
+    antiKeywords: ['пожар', 'пепел', 'лава', 'взрыв', 'смерч', 'вулкан'],
   },
+  // Guided #2 (index 1): fun non-office animal order
   {
-    id: 'ord_03_ex_gift',
-    caller: 'Отдел изящной мести',
-    prompt: 'Нужен подарок бывшей, чтобы она пожалела, но бюджет ровно 0 рублей!',
-    shortPrompt: 'Подарок бывшей за 0 ₽, чтоб ахнула',
-    hintMode: 'centrifuge',
-    preferredBehaviors: ['gravity_well', 'orbit', 'unstable'],
-    preferredKeywords: ['бриллиант', 'алмаз', 'мем', 'драм', 'кот', 'тыгыдык', 'сия', 'корон', 'успех', 'призрак'],
-    antiKeywords: ['носк', 'пыль', 'мусор', 'пустот'],
-  },
-  {
-    id: 'ord_04_deadline',
-    caller: 'Тимлид в 18:59',
-    prompt: 'Прод упал в пятницу вечером, клиент дышит в затылок! Спасай релиз!',
-    shortPrompt: 'Прод упал в пятницу — спасай релиз!',
-    hintMode: 'impact',
-    preferredBehaviors: ['time_slow', 'chain_spark', 'gravity_well'],
-    preferredKeywords: ['костыл', 'хотфикс', 'бэкап', 'чудо', 'молитв', 'кофе', 'патч', 'щит', 'перезагруз'],
-    antiKeywords: ['паник', 'пожар', 'срыв', 'удален'],
-  },
-  {
-    id: 'ord_05_cat_3am',
-    caller: 'Сонный хозяин',
-    prompt: 'Время 03:17, кот орёт и требует открыть дверь в шкаф и в Астрал.',
+    id: 'ord_02_cat_3am',
+    caller: 'Сонный кошатник',
+    prompt: 'Время 03:17, кот орёт и требует открыть дверь в шкаф и в Астрал. Угомони зверя!',
     shortPrompt: 'Угомонить ночного кота в 03:17',
     hintMode: 'gentle',
+    category: 'animals',
     preferredBehaviors: ['time_slow', 'orbit', 'gravity_well'],
-    preferredKeywords: ['мур', 'сон', 'коробк', 'лазер', 'мята', 'плед', 'колбас', 'корм', 'дзен', 'тишин'],
-    antiKeywords: ['тыгыдык', 'кофе', 'шум', 'сирен'],
+    preferredKeywords: [
+      'мур',
+      'сон',
+      'короб',
+      'лазер',
+      'мята',
+      'плед',
+      'колбас',
+      'корм',
+      'радуг',
+      'тепл',
+      'тишин',
+      'клуб',
+      'рыб',
+      'кофе',
+    ],
+    antiKeywords: ['тыгыдык', 'взрыв', 'шторм', 'гром', 'шок'],
   },
+  // Guided #3 (index 2): Cheat-Scanner spotlight order
   {
-    id: 'ord_06_neighbor',
-    caller: 'Нижний этаж',
-    prompt: 'Сосед сверху в воскресенье в 7 утра включил перфоратор. Дай симметричный ответ!',
-    shortPrompt: 'Утихомирить соседа с перфоратором',
-    hintMode: 'impact',
-    preferredBehaviors: ['repel', 'unstable', 'chain_spark'],
-    preferredKeywords: ['бас', 'вибр', 'беруш', 'щит', 'гром', 'шок', 'ответ', 'тишин', 'бумеранг', 'эхо'],
-    antiKeywords: ['дрель', 'шум'],
+    id: 'ord_03_cheat_scanner',
+    caller: 'Штаб Чит-сканера',
+    prompt: 'Что стоит у вас на столе? Взломай реальность: нажми «Чит-сканер», сфоткай предмет и сдай его!',
+    shortPrompt: 'Что на столе? Взломай через Чит-сканер!',
+    hintMode: 'any',
+    category: 'scanner',
+    isScannerOrder: true,
+    preferredBehaviors: ['orbit', 'chain_spark', 'gravity_well'],
+    preferredKeywords: [
+      'кружк',
+      'ноутбук',
+      'ткань',
+      'бумаг',
+      'металл',
+      'чашк',
+      'клавиатур',
+      'телефон',
+      'книг',
+      'ламп',
+      'ручк',
+      'очк',
+      'ключ',
+      'мыш',
+      'бутыл',
+      'кофе',
+      'растен',
+    ],
+    antiKeywords: ['пустот', 'пыль'],
   },
+  // Pool orders (index 3..19): diverse categories, max 1 office order
   {
-    id: 'ord_07_jury',
-    caller: 'Жюри хакатона',
-    prompt: 'У вас 2 минуты на демо! Удивите экспертов так, чтобы поставили 20/20!',
-    shortPrompt: 'Покорить жюри хакатона за 2 минуты',
-    hintMode: 'centrifuge',
-    preferredBehaviors: ['gravity_well', 'chain_spark', 'orbit'],
-    preferredKeywords: ['вау', 'магия', 'шедевр', 'артефакт', 'квантов', 'презентац', 'демо', 'побед', 'искра', 'золот'],
-    antiKeywords: ['баг', 'краш', 'фриз', 'лага'],
-  },
-  {
-    id: 'ord_08_zoom',
-    caller: 'Удалёнщик без штанов',
-    prompt: 'Камера случайно включилась на созвоне с директором! Замаскируй позор!',
-    shortPrompt: 'Спасти репутацию на Zoom-созвоне',
-    hintMode: 'gentle',
-    preferredBehaviors: ['time_slow', 'repel', 'orbit'],
-    preferredKeywords: ['блюр', 'фильтр', 'кот', 'пиджак', 'туман', 'призрак', 'иллюз', 'дым', 'невид'],
-    antiKeywords: ['свет', 'прожектор', 'скандал'],
-  },
-  {
-    id: 'ord_09_metro',
-    caller: 'Пассажир в час пик',
-    prompt: 'Вагон метро набит как шпроты, а мне дышать и не касаться никого!',
-    shortPrompt: 'Личное пространство в метро 08:30',
-    hintMode: 'centrifuge',
-    preferredBehaviors: ['repel', 'gravity_well', 'orbit'],
-    preferredKeywords: ['барьер', 'щит', 'аура', 'чеснок', 'вакуум', 'дистанц', 'отталк', 'пузыр', 'лед'],
-    antiKeywords: ['магнит', 'липк', 'толпа'],
-  },
-  {
-    id: 'ord_10_fridge',
+    id: 'ord_04_fridge_chef',
     caller: 'Ночной дожор',
-    prompt: 'В холодильнике только свет, горчица и засохший лимон. Свари ужин мишлен!',
-    shortPrompt: 'Сварить ужин из горчицы и света',
+    prompt: 'В холодильнике только свет, горчица и засохший лимон. Свари мишлен-ужин!',
+    shortPrompt: 'Ужин мишлен из горчицы и света',
     hintMode: 'gentle',
-    preferredBehaviors: ['unstable', 'orbit', 'neutral'],
-    preferredKeywords: ['пицц', 'суп', 'дошик', 'шеф', 'тост', 'соус', 'сыр', 'бутер', 'пир', 'кафе'],
-    antiKeywords: ['уголь', 'пепел', 'плесень'],
+    category: 'kitchen',
+    preferredBehaviors: ['gravity_well', 'orbit', 'neutral'],
+    preferredKeywords: ['пицц', 'борщ', 'шашлык', 'суп', 'повар', 'хлеб', 'бутер', 'сыр', 'капуч', 'латте', 'соус'],
+    antiKeywords: ['уголь', 'пепел', 'плесень', 'грязь'],
   },
   {
-    id: 'ord_11_intern',
-    caller: 'Джун на испытательном',
-    prompt: 'Случайно удалил таблицу users на проде, пока тимлид ушёл за чаем!',
-    shortPrompt: 'Откатить DROP TABLE до возврата лида',
-    hintMode: 'centrifuge',
-    preferredBehaviors: ['time_slow', 'gravity_well', 'chain_spark'],
-    preferredKeywords: ['откат', 'машин', 'времен', 'бэкап', 'клон', 'чудо', 'паспорт', 'билет', 'дыра'],
-    antiKeywords: ['взрыв', 'огонь', 'паника'],
-  },
-  {
-    id: 'ord_12_alarm',
-    caller: 'Хронический соня',
-    prompt: 'Пять будильников подряд не работают — организм выработал иммунитет!',
-    shortPrompt: 'Разбудить меня с гарантией 100%',
-    hintMode: 'impact',
-    preferredBehaviors: ['chain_spark', 'unstable', 'repel'],
-    preferredKeywords: ['ток', 'молн', 'разряд', 'сирен', 'тыгыдык', 'лед', 'кофе', 'взрыв', 'пинок', 'шок'],
-    antiKeywords: ['сон', 'плед', 'колыбель', 'дзен'],
-  },
-  {
-    id: 'ord_13_smalltalk',
-    caller: 'Интроверт в лифте',
-    prompt: 'Застрял в лифте с болтливым коллегой на 12 этажей. Срочно нужна отмазка!',
-    shortPrompt: 'Выжить в лифте с болтливым коллегой',
-    hintMode: 'gentle',
-    preferredBehaviors: ['time_slow', 'repel', 'orbit'],
-    preferredKeywords: ['телепорт', 'наушник', 'невид', 'вакуум', 'сон', 'призрак', 'стелс', 'тишин'],
-    antiKeywords: ['микрофон', 'тост', 'спор'],
-  },
-  {
-    id: 'ord_14_wifi',
-    caller: 'Дачный фрилансер',
-    prompt: 'Wi-Fi ловит только на крыше сарая стоя на одной ноге. Усиль сигнал!',
-    shortPrompt: 'Усилить Wi-Fi без танцев на крыше',
-    hintMode: 'centrifuge',
-    preferredBehaviors: ['chain_spark', 'orbit', 'gravity_well'],
-    preferredKeywords: ['антен', 'фольга', 'импульс', 'луч', 'искра', 'спутник', 'роутер', 'эфир', 'волн'],
-    antiKeywords: ['вакуум', 'бункер', 'свинец'],
-  },
-  {
-    id: 'ord_15_keyboard',
-    caller: 'Геймер-кофеман',
-    prompt: 'Пролил сладкий латте на механическую клавиатуру прямо посреди катки!',
-    shortPrompt: 'Спасти залитую кофе клавиатуру',
-    hintMode: 'gentle',
-    preferredBehaviors: ['repel', 'time_slow', 'chain_spark'],
-    preferredKeywords: ['рис', 'фен', 'ветер', 'спирт', 'впитыв', 'сушк', 'щит', 'пар', 'лед'],
-    antiKeywords: ['липк', 'вода', 'болот'],
-  },
-  {
-    id: 'ord_16_ikea',
+    id: 'ord_05_ikea_portal',
     caller: 'Сборщик шкафа',
-    prompt: 'Собрал тумбочку по инструкции, но осталось 7 лишних болтов и портал в Нарнию.',
-    shortPrompt: 'Куда деть 7 лишних болтов от шкафа',
+    prompt: 'Собрал тумбочку по схеме, но осталось 7 лишних болтов и портал в Нарнию!',
+    shortPrompt: '7 лишних болтов и портал в шкафу',
     hintMode: 'impact',
+    category: 'kitchen',
     preferredBehaviors: ['gravity_well', 'orbit', 'unstable'],
-    preferredKeywords: ['скотч', 'изолент', 'молот', 'портал', 'скреп', 'магнит', 'костыл', 'клей'],
-    antiKeywords: ['хаос', 'распад'],
+    preferredKeywords: ['металл', 'магнит', 'скотч', 'изолент', 'молот', 'портал', 'сварк', 'ключ', 'камень'],
+    antiKeywords: ['хаос', 'распад', 'пожар'],
   },
   {
-    id: 'ord_17_tax',
-    caller: 'Бухгалтерия',
-    prompt: 'Срочно закройте все отчёты за квартал до полуночи, или сгорит премия!',
-    shortPrompt: 'Закрыть квартальный отчёт за 5 минут',
+    id: 'ord_06_burnt_pan',
+    caller: 'Кулинар-пироман',
+    prompt: 'Пытался пожарить яичницу, а получилась мини-лава на сковороде. Спаси кухню!',
+    shortPrompt: 'Яичница превратилась в лаву на плите',
     hintMode: 'centrifuge',
-    preferredBehaviors: ['time_slow', 'chain_spark', 'gravity_well'],
-    preferredKeywords: ['автомат', 'бот', 'нейро', 'турбо', 'печать', 'магия', 'кофе', 'ускор', 'срок'],
-    antiKeywords: ['прокраст', 'сон', 'лень'],
+    category: 'kitchen',
+    preferredBehaviors: ['time_slow', 'repel', 'orbit'],
+    preferredKeywords: ['лед', 'айсберг', 'дожд', 'туман', 'пожарн', 'пена', 'волн', 'ветер', 'пар', 'холод'],
+    antiKeywords: ['лава', 'вулкан', 'взрыв', 'огонь'],
   },
   {
-    id: 'ord_18_vacation',
-    caller: 'Выгоревший синьор',
-    prompt: 'Хочу в отпуск к морю прямо сейчас, не выходя из-за рабочего стола!',
-    shortPrompt: 'Телепорт в отпуск прямо из офиса',
+    id: 'ord_07_tea_camp',
+    caller: 'Турист под дождём',
+    prompt: 'Спички отсырели, ветер сдувает палатку, а хочется горячего чая и уюта!',
+    shortPrompt: 'Согреть туриста и вскипятить чай',
     hintMode: 'gentle',
-    preferredBehaviors: ['orbit', 'time_slow', 'repel'],
-    preferredKeywords: ['море', 'пляж', 'солнц', 'пальм', 'коктейл', 'облак', 'бриз', 'отдых', 'дзен', 'гамак'],
-    antiKeywords: ['дедлайн', 'таск', 'митинг', 'созвон'],
+    category: 'kitchen',
+    preferredBehaviors: ['chain_spark', 'time_slow', 'gravity_well'],
+    preferredKeywords: ['костер', 'кипяток', 'пар', 'тепл', 'кружк', 'кофе', 'ткань', 'остров', 'солнц', 'лес'],
+    antiKeywords: ['ураган', 'шторм', 'цунами', 'айсберг'],
+  },
+  {
+    id: 'ord_08_goose_chase',
+    caller: 'Деревенский бегун',
+    prompt: 'За мной гонится разъярённый гусь, и он настроен на ближний бой! Прикрой!',
+    shortPrompt: 'Спастись от разъярённого гуся',
+    hintMode: 'impact',
+    category: 'animals',
+    preferredBehaviors: ['repel', 'orbit', 'chain_spark'],
+    preferredKeywords: ['щит', 'ветер', 'хлеб', 'зерн', 'самол', 'герой', 'рыцар', 'лазер', 'пират', 'забор'],
+    antiKeywords: ['кранч', 'драка'],
+  },
+  {
+    id: 'ord_09_hedgehog_fog',
+    caller: 'Ёжик в тумане',
+    prompt: 'Потерял лошадку и узелок в густом молочном тумане — нужен яркий маяк!',
+    shortPrompt: 'Провести ёжика сквозь густой туман',
+    hintMode: 'gentle',
+    category: 'animals',
+    preferredBehaviors: ['chain_spark', 'orbit', 'gravity_well'],
+    preferredKeywords: ['звезд', 'солнц', 'фонар', 'лазер', 'радуг', 'молн', 'костер', 'плазм', 'маяк', 'ветер'],
+    antiKeywords: ['туман', 'дым', 'болот'],
+  },
+  {
+    id: 'ord_10_pigeon_balcony',
+    caller: 'Штаб голубятни',
+    prompt: 'На балконе поселился наглый голубь в короне и требует дань семечками!',
+    shortPrompt: 'Убедить наглого голубя улететь',
+    hintMode: 'centrifuge',
+    category: 'animals',
+    preferredBehaviors: ['repel', 'orbit', 'unstable'],
+    preferredKeywords: ['кот', 'робот', 'пылесос', 'ураган', 'ветер', 'зерк', 'дракон', 'блеск', 'хлопуш'],
+    antiKeywords: ['хлеб', 'булка', 'сем'],
+  },
+  {
+    id: 'ord_11_mars_rover',
+    caller: 'Марсоход на мели',
+    prompt: 'Застрял в красной пыли на Марсе, батарея на 2%, до рассвета далеко!',
+    shortPrompt: 'Зарядить и вытащить марсоход',
+    hintMode: 'centrifuge',
+    category: 'space',
+    preferredBehaviors: ['chain_spark', 'orbit', 'gravity_well'],
+    preferredKeywords: ['электр', 'молн', 'солнц', 'плазм', 'лазер', 'робот', 'космос', 'магнит', 'космонавт', 'заряд'],
+    antiKeywords: ['пыль', 'буря', 'песок', 'болот'],
+  },
+  {
+    id: 'ord_12_black_hole_soup',
+    caller: 'Астрофизик-повар',
+    prompt: 'Чёрная дыра засасывает спутники и мою любимую кружку! Чем её заткнуть?',
+    shortPrompt: 'Заткнуть голодную чёрную дыру',
+    hintMode: 'impact',
+    category: 'space',
+    preferredBehaviors: ['unstable', 'repel', 'gravity_well'],
+    preferredKeywords: ['сверхнов', 'звезд', 'пицц', 'борщ', 'алмаз', 'планет', 'метеор', 'космос', 'кот'],
+    antiKeywords: ['дыра', 'вакуум', 'пустот'],
+  },
+  {
+    id: 'ord_13_ufo_parking',
+    caller: 'Диспетчер орбиты',
+    prompt: 'Над дачей зависла летающая тарелка и светит в теплицу с огурцами! Дай контакт!',
+    shortPrompt: 'Выйти на контакт с НЛО над дачей',
+    hintMode: 'centrifuge',
+    category: 'space',
+    preferredBehaviors: ['orbit', 'chain_spark', 'gravity_well'],
+    preferredKeywords: ['космонавт', 'радуг', 'кофе', 'лазер', 'сигнал', 'музык', 'пицц', 'кот', 'плазм', 'учен'],
+    antiKeywords: ['взрыв', 'войн', 'пожар'],
+  },
+  {
+    id: 'ord_14_moon_base',
+    caller: 'Лунный колонист',
+    prompt: 'На Луне тихо, пыльно и нет воздуха! Создай уютную атмосферу на базе!',
+    shortPrompt: 'Создать атмосферу на лунной базе',
+    hintMode: 'gentle',
+    category: 'space',
+    preferredBehaviors: ['time_slow', 'orbit', 'gravity_well'],
+    preferredKeywords: ['облак', 'лес', 'дожд', 'радуг', 'костер', 'кот', 'капуч', 'музык', 'океан', 'воздух'],
+    antiKeywords: ['метеор', 'взрыв', 'пыль'],
+  },
+  {
+    id: 'ord_15_dragon_tooth',
+    caller: 'Сказочный дантист',
+    prompt: 'У дракона разболелся клык — он чихает искрами и подпалил лес! Успокой его!',
+    shortPrompt: 'Успокоить дракона с больным зубом',
+    hintMode: 'gentle',
+    category: 'magic',
+    preferredBehaviors: ['time_slow', 'orbit', 'gravity_well'],
+    preferredKeywords: ['айсберг', 'лед', 'мята', 'дожд', 'ветерин', 'алмаз', 'золот', 'снег', 'холод', 'сон'],
+    antiKeywords: ['огонь', 'пожар', 'лава', 'взрыв'],
+  },
+  {
+    id: 'ord_16_mirror_ghost',
+    caller: 'Охотник за полтергейстом',
+    prompt: 'В старом шкафу завёлся призрак, который ворует левые носки по одному!',
+    shortPrompt: 'Поймать вора носков из зазеркалья',
+    hintMode: 'impact',
+    category: 'magic',
+    preferredBehaviors: ['chain_spark', 'gravity_well', 'repel'],
+    preferredKeywords: ['стекл', 'пылесос', 'молн', 'плазм', 'кот', 'лазер', 'магнит', 'огонь', 'свет', 'ткань'],
+    antiKeywords: ['туман', 'дым', 'пыль'],
+  },
+  {
+    id: 'ord_17_time_loop',
+    caller: 'Хранитель песочных часов',
+    prompt: 'Будильник снова прозвенел во вчерашний день! Разорви проклятую петлю времени!',
+    shortPrompt: 'Разорвать временную петлю дня сурка',
+    hintMode: 'centrifuge',
+    category: 'magic',
+    preferredBehaviors: ['unstable', 'chain_spark', 'time_slow'],
+    preferredKeywords: ['песок', 'стекл', 'сверхнов', 'взрыв', 'молн', 'феникс', 'звезд', 'комета', 'плазм'],
+    antiKeywords: ['сон', 'прокраст', 'болот'],
+  },
+  {
+    id: 'ord_18_wizard_exam',
+    caller: 'Магистр алхимии',
+    prompt: 'Экзаменатор ждёт чудо за 10 секунд без волшебной палочки — удиви старика!',
+    shortPrompt: 'Удивить старого мага без палочки',
+    hintMode: 'centrifuge',
+    category: 'magic',
+    preferredBehaviors: ['orbit', 'chain_spark', 'gravity_well'],
+    preferredKeywords: ['феникс', 'дракон', 'радуг', 'золот', 'алмаз', 'прометей', 'звезд', 'русалк', 'артефакт'],
+    antiKeywords: ['грязь', 'пепел', 'пыль'],
+  },
+  {
+    id: 'ord_19_volcano_raft',
+    caller: 'Экстремал на плоту',
+    prompt: 'Снизу кипит вулкан, а сверху бьёт гроза — нужен дерзкий путь к спасению!',
+    shortPrompt: 'Выбраться между вулканом и грозой',
+    hintMode: 'impact',
+    category: 'extreme',
+    preferredBehaviors: ['repel', 'orbit', 'unstable'],
+    preferredKeywords: ['самол', 'ракета', 'ураган', 'остров', 'герой', 'пират', 'дракон', 'феникс', 'волн'],
+    antiKeywords: ['лава', 'вулкан', 'гроза'],
+  },
+  // Single office/hackathon order (1 out of 20 = 5%, well below <= 2 cap)
+  {
+    id: 'ord_20_hackathon_demo',
+    caller: 'Жюри хакатона',
+    prompt: 'До конца защиты осталась минута! Брось в колбу элемент, от которого скажут «Вау!»',
+    shortPrompt: 'Покорить жюри хакатона за 60 секунд',
+    hintMode: 'centrifuge',
+    category: 'office',
+    preferredBehaviors: ['gravity_well', 'chain_spark', 'orbit'],
+    preferredKeywords: ['квантов', 'плазм', 'сверхнов', 'дракон', 'космос', 'алмаз', 'золот', 'кот', 'робот', 'феникс'],
+    antiKeywords: ['баг', 'краш', 'выгоран', 'кранч'],
   },
 ]
 
-const DEFAULT_STARTER_IDS: ReadonlyArray<string> = [
-  'coffee',
-  'fire',
-  'cat',
-  'deadline',
-  'hydrogen',
-  'carbon',
-  'water',
-]
+const ORDER_BY_ID: ReadonlyMap<string, OrderDef> = new Map(
+  QUANTUM_ORDERS.map((order) => [order.id, order]),
+)
+
+export const PENALTY_SCENARIOS: Readonly<Record<PenaltyScenarioId, PenaltyScenarioDef>> = {
+  idiot_sandwich: {
+    id: 'idiot_sandwich',
+    title: 'Сложи, кто ты!',
+    promptHint: 'Соедини Хлеб + Эго',
+    elementA: {
+      id: 'penalty_bread',
+      name: 'Хлеб',
+      code: 'Br',
+      shape: 'hex',
+      color_primary: '#E0A96D',
+      color_secondary: '#FEF3C7',
+      behavior: 'neutral',
+      mass: 1.0,
+      gravity_scale: 0.5,
+      radius: 24,
+      flavor: 'Мягкий ломоть для поучительных бутербродов.',
+    },
+    elementB: {
+      id: 'penalty_ego',
+      name: 'Эго',
+      code: 'Eg',
+      shape: 'orb',
+      color_primary: '#C084FC',
+      color_secondary: '#F3E8FF',
+      behavior: 'neutral',
+      mass: 1.4,
+      gravity_scale: -0.2,
+      radius: 26,
+      flavor: 'Раздутое до размеров колбы самомнение.',
+    },
+    result: {
+      id: 'penalty_idiot_sandwich',
+      name: 'Бутерброд-Огузок',
+      code: 'Og',
+      shape: 'core',
+      color_primary: '#F59E0B',
+      color_secondary: '#FEF3C7',
+      behavior: 'neutral',
+      mass: 1.8,
+      gravity_scale: 0.7,
+      radius: 28,
+      flavor: '— Что ты такое? — Я огузок с хлебом, шеф!',
+    },
+    roast: '— Что ты такое? — Я огузок с хлебом, шеф! Теперь свари что-нибудь настоящее.',
+  },
+  flask_duty_clown: {
+    id: 'flask_duty_clown',
+    title: 'Сложи, кто ты!',
+    promptHint: 'Соедини Клоун + Колпак',
+    elementA: {
+      id: 'penalty_clown',
+      name: 'Клоун',
+      code: 'Cl',
+      shape: 'star',
+      color_primary: '#F87171',
+      color_secondary: '#FEE2E2',
+      behavior: 'neutral',
+      mass: 1.1,
+      gravity_scale: 0.3,
+      radius: 24,
+      flavor: 'Цирковой ветеран с опытом сдачи стартеров.',
+    },
+    elementB: {
+      id: 'penalty_jester_hat',
+      name: 'Колпак',
+      code: 'Jh',
+      shape: 'crystal',
+      color_primary: '#60A5FA',
+      color_secondary: '#DBEAFE',
+      behavior: 'neutral',
+      mass: 0.8,
+      gravity_scale: 0.2,
+      radius: 23,
+      flavor: 'Звенит бубенцами при каждой глупости.',
+    },
+    result: {
+      id: 'penalty_flask_duty_clown',
+      name: 'Дежурный по колбе',
+      code: 'Dc',
+      shape: 'ring',
+      color_primary: '#FB7185',
+      color_secondary: '#FFE4E6',
+      behavior: 'neutral',
+      mass: 1.6,
+      gravity_scale: 0.5,
+      radius: 28,
+      flavor: 'Главный по сырым стартерам без права на обед.',
+    },
+    roast: 'Поздравляю, Дежурный по колбе! Колпак тебе к лицу — теперь покажи алхимию.',
+  },
+}
+
+const DEFAULT_STARTER_IDS: ReadonlyArray<string> = ['water', 'fire', 'earth', 'air']
 
 const PERFORMANCE_EFFECTS: Record<PerformanceEffectId, PerformanceEffectDef> = {
   turbo_panic: {
@@ -232,43 +418,80 @@ const PERFORMANCE_EFFECTS: Record<PerformanceEffectId, PerformanceEffectDef> = {
   },
 }
 
-const STARTER_ROASTS: readonly string[] = [
-  'Сырой стартер «{name}»?! Хотя бы свари его с чем-нибудь, лентяй!',
-  'Принести базовый «{name}» — это как сдать пустой лист с фамилией.',
-  '«{name}» прямо из коробки? Реактор обиделся, но поставил балл за смелость.',
-  'Заказчик просил алхимию, а получил голый «{name}» без приправы.',
+export const STARTER_ROASTS: readonly string[] = [
+  'Сырой «{name}» из упаковки?! Смешай хотя бы два шара, алхимик!',
+  'Принести голый «{name}» — как подать сырую муку вместо торта.',
+  '«{name}» прямо из стартового дока? Колба покраснела от стыда!',
+  'Судья швырнул «{name}» обратно: тут реактор, а не склад сырья!',
+  'Серьёзно — базовый «{name}»? Попробуй хотя бы стукнуть его об соседа.',
+  '«{name}» без синтеза не считается: даже тостер делает сложнее.',
+  'Ого, первозданный «{name}»! И ноль усилий на варку. Минус терпение!',
+  'Эй, шеф просил блюдо алхимии, а не полуфабрикат «{name}»!',
+  'Реактор зевнул от «{name}» — скрести пару стихий перед сдачей!',
 ]
 
-const FAIL_VERDICTS: readonly string[] = [
-  '«{name}» только усугубил ситуацию. Заказчик заблокировал твой номер.',
-  'Полный провал: «{name}» сделал ровно то, чего просили НЕ делать.',
-  'Судья вытер слёзы смеха: «{name}» — худшее решение этой недели.',
-  'Ну хоть весело бабахнуло. Но за «{name}» — твёрдый незачёт.',
+export const DUPLICATE_ROASTS: readonly string[] = [
+  'Опять «{name}»?! Ты только что совал его в шлюз — пластинку заело?',
+  'Дежавю: второй раз «{name}» за один заказ не пролезет!',
+  '«{name}» уже получал от ворот поворот. Свари что-нибудь новенькое!',
+  'Клон-атака из «{name}» провалилась: Судья помнит всё!',
+  'Нет, «{name}» не станет гениальнее со второй попытки подряд.',
+  'Хватит спамить «{name}» — в колбе десятки других реакций!',
+  'Судья поставил штамп «ДУБЛЬ» прямо на «{name}». Меняй рецепт!',
+  'Повторный «{name}» звучит как плохая шутка, рассказанная дважды.',
+  'Не пытайся пропихнуть «{name}» снова — терпение реактора не резиновое!',
 ]
 
-const MEH_VERDICTS: readonly string[] = [
-  '«{name}» — на троечку. Работает на честном слове и синей изоленте.',
-  'Заказчик поглядел на «{name}», вздохнул и сказал: «Ладно, сойдёт...»',
-  'Спорный ход с «{name}», зато не скучно. Могло быть и хуже!',
-  'Судья сомневается, зачем тут «{name}», но логика где-то в тумане есть.',
+export const FAIL_VERDICTS: readonly string[] = [
+  '«{name}» только усугубил бардак. Заказчик заблокировал твой канал.',
+  'Грандиозный провал: «{name}» сотворил ровно то, от чего спасались!',
+  'Судья вытер слёзы смеха: «{name}» — худший эксперимент недели.',
+  'Ну хоть бабахнуло ярко. Но за «{name}» — жирная двойка по физике.',
+  '«{name}» вызвал недоумение даже у квантовых тараканов. Мимо кассы!',
+  'Заказчик поглядел на «{name}» и молча ушёл пешком на другую планету.',
+  'Амбициозно, дерзко и совершенно мимо цели: «{name}» не сработал.',
+  'Экспертная комиссия просит забрать «{name}» назад и сделать вид, что не было.',
+  'Если цель была всех запутать, «{name}» победил. Но заказ всё ещё горит!',
 ]
 
-const CHAOS_VERDICTS: readonly string[] = [
-  'Дикий ход! «{name}» решил проблему самым абсурдным способом в мире!',
-  'Хаос-класс! «{name}» сработал так нелепо, что заказчик даже зааплодировал.',
-  'Не по инструкции, зато с огоньком: «{name}» перевернул всю кухню и победил!',
-  'Безумие уровня 80: «{name}» сломал половину физики, но задачу закрыл!',
+export const MEH_VERDICTS: readonly string[] = [
+  '«{name}» — на троечку. Держится на честном слове и синей изоленте.',
+  'Заказчик покрутил «{name}», вздохнул и буркнул: «Ладно, сойдёт...»',
+  'Спорный ход с «{name}», зато не скучно. Могло рвануть и хуже!',
+  'Судья долго прищуривался на «{name}», но логику в тумане разглядел.',
+  'Не шедевр, но «{name}» кое-как заткнул дыру в задаче. Зачёт авансом!',
+  '«{name}» выглядит странновато, однако заказчик перестал кричать — уже победа.',
+  'В инструкции такого не было, но «{name}» на удивление почти помог.',
+  'Скромно, шероховато, зато душевно: «{name}» получает крепкую серединку.',
+  '«{name}» работает на половинку ставки: не идеально, но жить можно.',
 ]
 
-const GENIUS_VERDICTS: readonly string[] = [
-  'ГЕНИАЛЬНО! «{name}» — идеальное попадание, Нобелевка по мемам уже в пути!',
-  '10 из 10! «{name}» закрыл заказ так чисто, что судья прослезился.',
-  'Абсолютный шедевр! С «{name}» можно смело выходить на главную сцену!',
-  'Заказчик в восторге: «{name}» оказался именно тем чудом, о котором мечтали!',
+export const CHAOS_VERDICTS: readonly string[] = [
+  'Дикий ход! «{name}» решил задачу самым абсурдным путём во Вселенной!',
+  'Хаос-класс! «{name}» сработал так нелепо, что заказчик захлопал стоя.',
+  'Вопреки всем учебникам: «{name}» перевернул сцену и вырвал победу!',
+  'Безумие 80-го уровня: «{name}» погнул законы гравитации, но спас ситуацию!',
+  'Никто не понимает как, но «{name}» разрулил кризис за три секунды!',
+  'Чистая импровизация! «{name}» устроил фейерверк и попал точно в яблочко.',
+  'Квантовый абсурд в лучшем виде: «{name}» сломал шаблон и выиграл раунд!',
+  'Судья смеётся в голос: «{name}» — безумие, которое реально работает!',
+  'Опасно, громко, непредсказуемо — именно за такой «{name}» любят науку!',
+]
+
+export const GENIUS_VERDICTS: readonly string[] = [
+  'ГЕНИАЛЬНО! «{name}» — стопроцентное попадание, Нобелевка уже в пути!',
+  '10 из 10! «{name}» закрыл заказ так филигранно, что Судья прослезился.',
+  'Абсолютный триумф! С таким «{name}» хоть сейчас на главную сцену!',
+  'Заказчик в полном восторге: «{name}» — ровно то чудо, о котором мечтали!',
+  'Ювелирная алхимия! «{name}» щёлкнул задачу, как орешек.',
+  'Браво! «{name}» — эталон вкуса, физики и дерзкой инженерной мысли!',
+  'Судья встал и аплодирует: «{name}» превзошёл все мыслимые ГОСТы!',
+  'Космическая точность: «{name}» сработал чище швейцарского реактора!',
+  'Легендарно! «{name}» войдёт в золотой фонд квантовых решений!',
 ]
 
 function normalizeSimple(raw: string): string {
-  return raw.trim().toLowerCase().replace(/ё/g, 'е')
+  return raw.trim().toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ')
 }
 
 function fnv1a32(input: string, seed = 0x811c9dc5): number {
@@ -302,29 +525,224 @@ function tagFromScore(score: number): JudgeReactionTag {
   return 'fail'
 }
 
+function shuffleOrders(items: ReadonlyArray<OrderDef>, seedState: number): OrderDef[] {
+  const arr = items.slice()
+  let state = seedState >>> 0
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    const j = state % (i + 1)
+    const tmp = arr[i]
+    arr[i] = arr[j]
+    arr[j] = tmp
+  }
+  return arr
+}
+
+function buildRawCycleOrders(cycleIndex: number, seedNum: number): OrderDef[] {
+  if (cycleIndex === 0) {
+    return shuffleOrders(QUANTUM_ORDERS.slice(3), (seedNum ^ 0x9e3779b9) >>> 0)
+  }
+  const mix = (seedNum + Math.imul(cycleIndex, 2654435761)) >>> 0
+  return shuffleOrders(QUANTUM_ORDERS, mix)
+}
+
+function buildCycleOrders(cycleIndex: number, seedNum: number): OrderDef[] {
+  const arr = buildRawCycleOrders(cycleIndex, seedNum)
+  if (cycleIndex >= 1 && arr.length > 1) {
+    const prevRaw = buildRawCycleOrders(cycleIndex - 1, seedNum)
+    const prevLastId = prevRaw.length > 0 ? prevRaw[prevRaw.length - 1].id : null
+    if (prevLastId && arr[0].id === prevLastId) {
+      const tmp = arr[0]
+      arr[0] = arr[1]
+      arr[1] = tmp
+    }
+  }
+  return arr
+}
+
 /**
- * Safely retrieve the active Quantum Order by arbitrary index (wraps modulo pool length).
+ * Look up a Quantum Order by its stable ID, returning null if unknown.
+ */
+export function getOrderById(orderId: string): OrderDef | null {
+  if (typeof orderId !== 'string' || orderId.length === 0) {
+    return null
+  }
+  return ORDER_BY_ID.get(orderId) ?? null
+}
+
+/**
+ * Deterministically pick the next Quantum Order:
+ * - Indices 0..2 return the guided onboarding orders (Order #3 is ord_03_cheat_scanner).
+ * - Indices >= 3 use a deterministic non-repeating rotation that never repeats recentOrderIds
+ *   or the immediately preceding order back-to-back.
+ */
+export function pickNextOrder(
+  orderIndex: number,
+  recentOrderIds: ReadonlyArray<string>,
+  seed: number = 0,
+): OrderDef {
+  const len = QUANTUM_ORDERS.length
+  let safeIndex = 0
+  if (typeof orderIndex === 'number' && Number.isFinite(orderIndex)) {
+    const floored = Math.floor(orderIndex)
+    safeIndex = floored < 0 ? ((floored % len) + len) % len : floored
+  }
+
+  const seedNum = typeof seed === 'number' && Number.isFinite(seed) ? Math.floor(seed) : 0
+
+  const cleanRecent: string[] = []
+  if (Array.isArray(recentOrderIds)) {
+    for (let i = 0; i < recentOrderIds.length; i += 1) {
+      const id = recentOrderIds[i]
+      if (typeof id === 'string' && id.length > 0) {
+        cleanRecent.push(id)
+      }
+    }
+  }
+  const lastOrderId = cleanRecent.length > 0 ? cleanRecent[cleanRecent.length - 1] : null
+
+  if (safeIndex < 3) {
+    const guided = QUANTUM_ORDERS[safeIndex]
+    if (guided.id !== lastOrderId) {
+      return guided
+    }
+  }
+
+  const firstCycleSize = Math.max(1, len - 3)
+  let cycleIndex = 0
+  let pos = 0
+  if (safeIndex < 3) {
+    cycleIndex = 0
+    pos = safeIndex % firstCycleSize
+  } else if (safeIndex < 3 + firstCycleSize) {
+    cycleIndex = 0
+    pos = safeIndex - 3
+  } else {
+    const postFirst = safeIndex - 3 - firstCycleSize
+    cycleIndex = 1 + Math.floor(postFirst / len)
+    pos = postFirst % len
+  }
+
+  const cycle = buildCycleOrders(cycleIndex, seedNum)
+  const rotated: OrderDef[] = []
+  const seenInRotated = new Set<string>()
+  for (let i = 0; i < cycle.length; i += 1) {
+    const item = cycle[(pos + i) % cycle.length]
+    if (!seenInRotated.has(item.id)) {
+      seenInRotated.add(item.id)
+      rotated.push(item)
+    }
+  }
+  for (let i = 0; i < QUANTUM_ORDERS.length; i += 1) {
+    const item = QUANTUM_ORDERS[i]
+    if (!seenInRotated.has(item.id)) {
+      seenInRotated.add(item.id)
+      rotated.push(item)
+    }
+  }
+
+  // Try excluding all recent IDs first; progressively relax oldest entries if needed,
+  // while strictly forbidding an immediate back-to-back repeat of lastOrderId.
+  for (let drop = 0; drop <= cleanRecent.length; drop += 1) {
+    const activeExclude = new Set<string>(cleanRecent.slice(drop))
+    if (lastOrderId !== null && rotated.length > 1) {
+      activeExclude.add(lastOrderId)
+    }
+    for (let i = 0; i < rotated.length; i += 1) {
+      if (!activeExclude.has(rotated[i].id)) {
+        return rotated[i]
+      }
+    }
+  }
+
+  return rotated[0]
+}
+
+/**
+ * Retrieve the active Quantum Order by index:
+ * indices 0..2 return guided onboarding orders; >= 3 use deterministic non-repeating rotation.
  */
 export function getCurrentOrder(orderIndex: number): OrderDef {
-  const len = QUANTUM_ORDERS.length
-  const safeIndex = typeof orderIndex === 'number' && Number.isFinite(orderIndex)
-    ? Math.floor(orderIndex)
-    : 0
-  const wrapped = ((safeIndex % len) + len) % len
-  return QUANTUM_ORDERS[wrapped]
+  return pickNextOrder(orderIndex, [], 0)
+}
+
+/**
+ * Look up a "Сложи, кто ты" penalty scenario definition by ID.
+ */
+export function getPenaltyScenarioById(
+  id: PenaltyScenarioId | null | undefined,
+): PenaltyScenarioDef | null {
+  if (id === 'idiot_sandwich' || id === 'flask_duty_clown') {
+    return PENALTY_SCENARIOS[id]
+  }
+  return null
+}
+
+/**
+ * Resolve offline synthesis inside a penalty mini-scene (order-independent).
+ * Returns the comedic penalty result ElementDef when the two penalty components match, else null.
+ */
+export function resolvePenaltySynthesis(
+  scenarioId: PenaltyScenarioId,
+  aId: string,
+  bId: string,
+): ElementDef | null {
+  const scenario = getPenaltyScenarioById(scenarioId)
+  if (!scenario) {
+    return null
+  }
+  const direct = aId === scenario.elementA.id && bId === scenario.elementB.id
+  const swapped = aId === scenario.elementB.id && bId === scenario.elementA.id
+  if (!direct && !swapped) {
+    return null
+  }
+  return { ...scenario.result }
+}
+
+function pickNonRepeatingVerdict(
+  pool: readonly string[],
+  elementName: string,
+  seedHash: number,
+  recentVerdicts?: ReadonlyArray<string>,
+): string {
+  const recentNorm = new Set<string>()
+  if (Array.isArray(recentVerdicts)) {
+    for (let i = 0; i < recentVerdicts.length; i += 1) {
+      const v = recentVerdicts[i]
+      if (typeof v === 'string' && v.trim().length > 0) {
+        recentNorm.add(normalizeSimple(v))
+      }
+    }
+  }
+  const startIdx = seedHash % pool.length
+  for (let offset = 0; offset < pool.length; offset += 1) {
+    const candidate = fillTemplate(pool[(startIdx + offset) % pool.length], elementName)
+    if (!recentNorm.has(normalizeSimple(candidate))) {
+      return candidate
+    }
+  }
+  return fillTemplate(pool[startIdx], elementName)
 }
 
 /**
  * Deterministic, sarcastic offline Judge used when backend is unreachable or disabled.
- * Roasts raw starters (18-38%), rewards keyword & behavior matches, and clamps score to 12..100.
+ * Roasts raw starters (18-38%) and duplicates (16-34%), rewards keyword & behavior matches,
+ * avoids recent_verdicts, and clamps score to 12..100.
  */
 export function evaluateOrderOffline(
   order: OrderDef,
   element: ElementDef,
   starterIds?: ReadonlyArray<string>,
+  context?: JudgeAttemptContext,
 ): JudgeApiResponse {
   const starters = starterIds && starterIds.length > 0 ? starterIds : DEFAULT_STARTER_IDS
   const hash = fnv1a32(`${order.id}|${element.id}|${element.name}|${element.behavior}|${element.flavor}`)
+  const verdictSeedHash = context
+    ? fnv1a32(
+        `${order.id}|${element.id}|${context.attempt_number ?? 1}|${context.mood_seed ?? 0}`,
+        hash,
+      )
+    : hash
 
   const haystack = normalizeSimple(`${element.name} ${element.flavor} ${element.id}`)
 
@@ -338,12 +756,32 @@ export function evaluateOrderOffline(
     }
   }
 
-  const isRawStarter = starters.indexOf(element.id) !== -1
+  const isRawStarter = context?.is_raw_starter === true || starters.indexOf(element.id) !== -1
   if (isRawStarter) {
-    const score = antiHits > 0
-      ? 18 + (hash % 7) // 18..24
-      : 22 + (hash % 17) // 22..38
-    const verdict = fillTemplate(STARTER_ROASTS[hash % STARTER_ROASTS.length], element.name)
+    const score = antiHits > 0 ? 18 + (hash % 7) : 22 + (hash % 17)
+    const verdict = pickNonRepeatingVerdict(
+      STARTER_ROASTS,
+      element.name,
+      verdictSeedHash,
+      context?.recent_verdicts,
+    )
+    return {
+      score,
+      verdict,
+      reaction_tag: 'fail',
+      resonance_bonus: computeResonanceBonus(score),
+      source: 'local_offline',
+    }
+  }
+
+  if (context?.is_duplicate === true) {
+    const score = 16 + (hash % 19)
+    const verdict = pickNonRepeatingVerdict(
+      DUPLICATE_ROASTS,
+      element.name,
+      verdictSeedHash,
+      context?.recent_verdicts,
+    )
     return {
       score,
       verdict,
@@ -397,7 +835,12 @@ export function evaluateOrderOffline(
       break
   }
 
-  const verdict = fillTemplate(pool[hash % pool.length], element.name)
+  const verdict = pickNonRepeatingVerdict(
+    pool,
+    element.name,
+    verdictSeedHash,
+    context?.recent_verdicts,
+  )
   return {
     score,
     verdict,
@@ -430,23 +873,53 @@ function isValidJudgeResponse(raw: unknown): raw is JudgeApiResponse {
 }
 
 /**
- * Ask the remote LLM Judge for a verdict, seamlessly falling back to evaluateOrderOffline
- * when transport is absent, errors out, times out, or returns malformed data.
+ * Ask the remote LLM Judge for a verdict (passing optional attempt/mood/history context),
+ * seamlessly falling back to evaluateOrderOffline when transport is absent, errors out,
+ * times out, or returns malformed data.
  */
 export async function judgeOrderWithFallback(
   order: OrderDef,
   element: ElementDef,
   transport?: ReactionTransport | null,
   starterIds?: ReadonlyArray<string>,
+  context?: JudgeAttemptContext,
 ): Promise<JudgeApiResponse> {
   if (transport && typeof transport.judgeOrder === 'function') {
     try {
-      const remote = await transport.judgeOrder({
+      const request: JudgeApiRequest = {
         order_id: order.id,
         order_text: order.prompt,
         element,
         lang: 'ru',
-      })
+      }
+      if (context) {
+        if (typeof context.attempt_number === 'number' && Number.isFinite(context.attempt_number)) {
+          request.attempt_number = clampInt(context.attempt_number, 1, 20)
+        }
+        if (Array.isArray(context.recent_verdicts) && context.recent_verdicts.length > 0) {
+          const cleanVerdicts: string[] = []
+          for (let i = 0; i < context.recent_verdicts.length; i += 1) {
+            const v = context.recent_verdicts[i]
+            if (typeof v === 'string' && v.trim().length > 0) {
+              cleanVerdicts.push(v.trim())
+            }
+          }
+          if (cleanVerdicts.length > 0) {
+            request.recent_verdicts = cleanVerdicts.slice(-JUDGE_PATIENCE.MAX_RECENT_VERDICTS)
+          }
+        }
+        if (typeof context.is_raw_starter === 'boolean') {
+          request.is_raw_starter = context.is_raw_starter
+        }
+        if (typeof context.is_duplicate === 'boolean') {
+          request.is_duplicate = context.is_duplicate
+        }
+        if (typeof context.mood_seed === 'number' && Number.isFinite(context.mood_seed)) {
+          request.mood_seed = Math.round(context.mood_seed)
+        }
+      }
+
+      const remote = await transport.judgeOrder(request)
       if (isValidJudgeResponse(remote)) {
         const clampedScore = clampInt(remote.score, 0, 100)
         const bonus =
@@ -470,7 +943,7 @@ export async function judgeOrderWithFallback(
     }
   }
 
-  return evaluateOrderOffline(order, element, starterIds)
+  return evaluateOrderOffline(order, element, starterIds, context)
 }
 
 function hasAnyKeyword(haystack: string, keywords: readonly string[]): boolean {

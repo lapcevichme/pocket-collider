@@ -304,6 +304,11 @@ def create_app(
                 behavior=body.element.behavior,
                 flavor=body.element.flavor,
                 condition=body.condition,
+                attempt_number=body.attempt_number,
+                recent_verdicts=body.recent_verdicts,
+                is_raw_starter=body.is_raw_starter,
+                is_duplicate=body.is_duplicate,
+                mood_seed=body.mood_seed,
             )
             if usage is not None:
                 budget_guard.record_usage(
@@ -327,6 +332,11 @@ def create_app(
             behavior=body.element.behavior,
             flavor=body.element.flavor,
             condition=body.condition,
+            attempt_number=body.attempt_number,
+            recent_verdicts=body.recent_verdicts,
+            is_raw_starter=body.is_raw_starter,
+            is_duplicate=body.is_duplicate,
+            mood_seed=body.mood_seed,
         )
         return JudgeResponse(
             score=score,

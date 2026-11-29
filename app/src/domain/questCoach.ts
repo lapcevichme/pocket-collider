@@ -7,6 +7,8 @@ import type {
   CuratedDiscoveryStats,
   ElementBehavior,
   ElementDef,
+  OnboardingGoalView,
+  OnboardingProgress,
   ProgressionSnapshot,
   QuestCoachStep,
   QuestDef,
@@ -316,6 +318,90 @@ function tripletPriorityBucket(row: RecipeTripletRow): number {
  */
 export function isFallbackElement(el: Pick<ElementDef, 'id'>): boolean {
   return el.id.indexOf('fb_') === 0
+}
+
+/**
+ * Return the sequential 4-step Onboarding Protocol goal view:
+ * (1) Вода + Земля -> Грязь (gentle)
+ * (2) Огонь + Воздух -> Плазма (impact)
+ * (3) Вихрь (centrifuge)
+ * (4) Встряска (shake)
+ */
+export function getOnboardingGoal(state: ProgressionSnapshot): OnboardingGoalView {
+  const onboarding: OnboardingProgress = state.onboarding ?? {
+    gentle: false,
+    impact: false,
+    centrifuge: false,
+    shake: false,
+  }
+  const completedCount =
+    (onboarding.gentle ? 1 : 0) +
+    (onboarding.impact ? 1 : 0) +
+    (onboarding.centrifuge ? 1 : 0) +
+    (onboarding.shake ? 1 : 0)
+
+  if (!onboarding.gentle) {
+    return {
+      stepId: 'gentle',
+      stepNumber: 1,
+      totalSteps: 4,
+      completedCount,
+      title: 'Мягкий синтез',
+      shortPrompt: 'Вода + Земля → Грязь (держи рядом)',
+      hintText: 'Подведи Воду и Землю друг к другу и удержи 0.5 с → получится Грязь.',
+      isComplete: false,
+    }
+  }
+
+  if (!onboarding.impact) {
+    return {
+      stepId: 'impact',
+      stepNumber: 2,
+      totalSteps: 4,
+      completedCount,
+      title: 'Ударный бросок',
+      shortPrompt: 'Огонь + Воздух → Плазма (брось резко!)',
+      hintText: 'Резко брось Огонь в Воздух → получится Плазма с искрой.',
+      isComplete: false,
+    }
+  }
+
+  if (!onboarding.centrifuge) {
+    return {
+      stepId: 'centrifuge',
+      stepNumber: 3,
+      totalSteps: 4,
+      completedCount,
+      title: 'Вихрь',
+      shortPrompt: 'Нажми «Вихрь» внизу для слияния пары',
+      hintText: 'Включи кнопку «Вихрь» (центрифуга), чтобы скрутить и слить пару шаров.',
+      isComplete: false,
+    }
+  }
+
+  if (!onboarding.shake) {
+    return {
+      stepId: 'shake',
+      stepNumber: 4,
+      totalSteps: 4,
+      completedCount,
+      title: 'Встряска',
+      shortPrompt: 'Тряхни телефон (или нажми сюда!)',
+      hintText: 'Встряхни устройство для перегрева реактора или нажми на плашку на десктопе.',
+      isComplete: false,
+    }
+  }
+
+  return {
+    stepId: null,
+    stepNumber: 4,
+    totalSteps: 4,
+    completedCount: 4,
+    title: 'Протокол пройден',
+    shortPrompt: 'Реактор откалиброван — Заказы открыты!',
+    hintText: 'Все 4 режима физики освоены. Переходи к Квантовым Заказам!',
+    isComplete: true,
+  }
 }
 
 /**

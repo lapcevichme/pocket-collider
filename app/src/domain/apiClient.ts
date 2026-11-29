@@ -188,7 +188,41 @@ export function createLeCodesTransport(config: {
   }
 
   async function judgeOrder(request: JudgeApiRequest): Promise<JudgeApiResponse | null> {
-    console.log(`[API] POST ${judgeEndpoint} order=${request.order_id} el=${request.element.id}`)
+    const payload: JudgeApiRequest = {
+      order_id: request.order_id,
+      order_text: request.order_text,
+      element: request.element,
+      lang: request.lang,
+    }
+    if (typeof request.attempt_number === 'number' && Number.isFinite(request.attempt_number)) {
+      const rounded = Math.round(request.attempt_number)
+      payload.attempt_number = rounded < 1 ? 1 : rounded > 20 ? 20 : rounded
+    }
+    if (Array.isArray(request.recent_verdicts) && request.recent_verdicts.length > 0) {
+      const cleanVerdicts: string[] = []
+      for (let i = 0; i < request.recent_verdicts.length; i += 1) {
+        const v = request.recent_verdicts[i]
+        if (typeof v === 'string' && v.trim().length > 0) {
+          cleanVerdicts.push(v.trim())
+        }
+      }
+      if (cleanVerdicts.length > 0) {
+        payload.recent_verdicts = cleanVerdicts.slice(-5)
+      }
+    }
+    if (typeof request.is_raw_starter === 'boolean') {
+      payload.is_raw_starter = request.is_raw_starter
+    }
+    if (typeof request.is_duplicate === 'boolean') {
+      payload.is_duplicate = request.is_duplicate
+    }
+    if (typeof request.mood_seed === 'number' && Number.isFinite(request.mood_seed)) {
+      payload.mood_seed = Math.round(request.mood_seed)
+    }
+
+    console.log(
+      `[API] POST ${judgeEndpoint} order=${payload.order_id} el=${payload.element.id} attempt=${payload.attempt_number ?? '-'}`,
+    )
     return runWithTimeout<JudgeApiResponse>(judgeTimeoutMs, 'judge', async (fetchFn) => {
       try {
         const res = await fetchFn(judgeEndpoint, {
@@ -197,7 +231,7 @@ export function createLeCodesTransport(config: {
             'Content-Type': 'application/json',
             'X-Client-Id': config.clientId,
           },
-          body: JSON.stringify(request),
+          body: JSON.stringify(payload),
         })
 
         if (!res || res.status !== 200) {

@@ -291,6 +291,34 @@ ELEMENTS_LIST: list[dict[str, Any]] = [
     el("salary", "Зарплата", "Zp", "crystal", "#4D9E7A", "#D1FAE5", "orbit", 1.3, -0.15, 23, "Приятный момент между уведомлением и оплатой счетов."),
     el("procrastination", "Прокрастинация", "Pc", "wave", "#8B78C4", "#F3E8FF", "time_slow", 1.6, 0.3, 25, "Сначала помою кружку, а потом уже спасу мир."),
     el("crunch", "Кранч", "Cr", "core", "#CF5D57", "#FEE2E2", "unstable", 2.8, 1.15, 26, "Срочный рывок перед финалом, когда сна больше нет."),
+
+    # --- V6 Optical Cheat-Scanner Core Items (Clean Base Nouns) ---
+    el("fabric", "Ткань", "Tk", "wave", "#8FA8C8", "#E0F2FE", "neutral", 0.7, 0.25, 22, "Мягкая материя: от паруса до уютного пледа."),
+    el("laptop", "Ноутбук", "Nb", "core", "#8C9AB0", "#EDE8DC", "unstable", 2.3, 1.15, 26, "Шумит кулером как Боинг на взлёте, но тащит проект."),
+    el("mug", "Кружка", "Kr", "ring", "#E09F7D", "#FDE8DC", "neutral", 1.5, 0.9, 22, "Хранит вчерашний чай, скрепки и смысл утра."),
+    el("paper", "Бумага", "Bm", "hex", "#E8E3D5", "#FAF7F0", "neutral", 0.45, -0.15, 20, "Чистый лист для гениальных схем и самолётиков."),
+
+    # --- V6 Depth 2-3 Easter Eggs ---
+    el("tea", "Чай", "Te", "wave", "#76B88D", "#DCFCE7", "time_slow", 1.1, 0.7, 21, "Спасает душу, простуду и любой неловкий разговор."),
+    el("ghost", "Привидение", "Gh", "wave", "#DDD7C9", "#F8FAFC", "repel", 0.35, -0.45, 23, "Сбежало из-под простыни и гремит кастрюлей в ночи."),
+    el("confetti", "Конфетти", "Kf", "star", "#E87A45", "#FEF08A", "unstable", 0.35, -0.35, 19, "Будешь выметать из ковров и карманов до весны."),
+    el("rust", "Ржавчина", "Rj", "hex", "#D66560", "#FFE4E6", "time_slow", 2.4, 1.2, 23, "Рыжий налёт возраста на велосипеде с балкона."),
+    el("submarine", "Подлодка", "Pd", "core", "#5289C7", "#DBEAFE", "gravity_well", 3.2, 1.0, 27, "Ушла на глубину от звонков и плохой погоды."),
+    el("frying_pan", "Сковорода", "Sk", "ring", "#ABA598", "#EDE8DC", "repel", 2.6, 1.3, 25, "Универсальный прибор: и для блинов, и для обороны."),
+    el("shaurma", "Шаурма", "Sh2", "core", "#DBA742", "#FEF9C3", "gravity_well", 1.6, 0.85, 24, "Свиток древней мудрости, согревающий у метро."),
+    el("pelmeni", "Пельмени", "Pe", "orb", "#DDD7C9", "#FFFBEB", "orbit", 1.4, 0.8, 22, "Слипаются в кастрюле в единый квантовый монолит."),
+    el("banya", "Баня", "By", "orb", "#E87A45", "#FFEDD5", "unstable", 2.2, 0.9, 26, "Место, где веником выбивают всю усталость за год."),
+    el("goose", "Боевой гусь", "Bg", "star", "#E2BE5B", "#FEF9C3", "repel", 1.5, 0.3, 24, "Шипит громче чайника и не признаёт чужих границ."),
+    el("pigeon", "Голубь", "Gb", "wave", "#BEB8AA", "#F5F3EE", "orbit", 0.7, -0.25, 21, "Смотрит в глаза с видом: «Курлык, где моя булка?»"),
+    el("capybara", "Капибара", "Ka", "orb", "#B8845A", "#F3E2CF", "time_slow", 2.1, 0.95, 26, "Дзен-хомяк с пуфика. Дружит даже с крокодилом."),
+    el("couch_potato", "Диванный эксперт", "De", "hex", "#8B78C4", "#EDE9FE", "gravity_well", 3.5, 1.4, 28, "Знает, как посадить ракету, не вставая с пледа."),
+    el("tinfoil_hat", "Шапочка из фольги", "Fl", "crystal", "#C4BEB0", "#F8FAFC", "repel", 0.6, -0.1, 21, "Надёжный щит от инопланетян, 5G и лишних советов."),
+    el("magic_carpet", "Ковёр-самолёт", "Km", "wave", "#C7749B", "#FCE7F3", "orbit", 1.1, -0.35, 25, "Застрял в пробке над базаром, зато без бензина."),
+    el("blue_screen", "Синий экран", "Bs", "hex", "#5289C7", "#DBEAFE", "time_slow", 1.8, 0.5, 24, "Заморозил все задачи одним грустным смайликом."),
+    el("meme", "Мем", "Mm", "star", "#E2BE5B", "#FEF9C3", "chain_spark", 0.4, -0.3, 20, "Передаётся между людьми быстрее электричества."),
+    el("cucumber", "Малосольный огурец", "Og", "crystal", "#54A682", "#D1FAE5", "neutral", 1.2, 0.8, 21, "Хрустит на всю дачу и мирит любые поколения."),
+    el("origami", "Оригами", "Or", "crystal", "#7BB4CC", "#E0F2FE", "orbit", 0.4, -0.35, 20, "Журавлик из старого чека, который реально полетел."),
+    el("grandma_pie", "Бабушкин пирог", "Bp2", "orb", "#DBA742", "#FEF3C7", "gravity_well", 2.8, 1.1, 28, "Отказ не принимается. Второе блюдо уже на подходе."),
 ]
 
 ELEMENTS: dict[str, dict[str, Any]] = {}
@@ -336,10 +364,38 @@ SYNONYMS: dict[str, str] = {
     "айтишник": "программист",
     "пилот": "самолет",
     "лед": "айсберг",
+    "одеяло": "ткань",
+    "плед": "ткань",
+    "одежда": "ткань",
+    "тряпка": "ткань",
+    "штора": "ткань",
+    "ноут": "ноутбук",
+    "лэптоп": "ноутбук",
+    "компьютер": "ноутбук",
+    "комп": "ноутбук",
+    "чашка": "кружка",
+    "бокал": "кружка",
+    "стакан": "кружка",
+    "кружка джуна": "кружка",
+    "лист": "бумага",
+    "тетрадь": "бумага",
+    "блокнот": "бумага",
+    "стикер": "бумага",
+    "салфетка": "бумага",
+    "железо": "металл",
+    "сталь": "металл",
+    "ключ": "металл",
+    "ложка": "металл",
+    "фольга": "металл",
+    "призрак": "привидение",
+    "шаверма": "шаурма",
+    "огурец": "малосольный огурец",
+    "чаек": "чай",
+    "бсод": "синий экран",
 }
 
 
-# All 30 hand-polished V5 Depth 1 reactions (10 unordered classical starter pairs x 3 conditions)
+# All 30 hand-polished V6 Depth 1 reactions (10 unordered classical starter pairs x 3 conditions)
 DEPTH1_RECIPES: list[tuple[str, str, str, str]] = [
     # 1. Вода + Вода
     ("water", "water", "gentle", "puddle"),
@@ -348,7 +404,7 @@ DEPTH1_RECIPES: list[tuple[str, str, str, str]] = [
     # 2. Огонь + Огонь
     ("fire", "fire", "gentle", "bonfire"),
     ("fire", "fire", "impact", "explosion"),
-    ("fire", "fire", "centrifuge", "plasma"),
+    ("fire", "fire", "centrifuge", "wildfire"),
     # 3. Земля + Земля
     ("earth", "earth", "gentle", "stone"),
     ("earth", "earth", "impact", "mountain"),
@@ -375,7 +431,7 @@ DEPTH1_RECIPES: list[tuple[str, str, str, str]] = [
     ("earth", "air", "centrifuge", "island"),
     # 9. Воздух + Огонь
     ("air", "fire", "gentle", "smoke"),
-    ("air", "fire", "impact", "wildfire"),
+    ("air", "fire", "impact", "plasma"),
     ("air", "fire", "centrifuge", "firestorm"),
     # 10. Воздух + Вода
     ("air", "water", "gentle", "cloud"),
@@ -611,6 +667,83 @@ EXPANSION_RECIPES: list[tuple[str, str, str, str]] = [
     ("airplane", "storm", "impact", "thunderstorm"),
     ("oil", "fire", "impact", "explosion"),
     ("brick", "brick", "gentle", "mountain"),
+
+    # --- V6 Cheat-Scanner Core Items: Reachability + Starters & Unlocks ---
+    # 1. Металл (metal)
+    ("stone", "plasma", "gentle", "metal"),
+    ("metal", "water", "gentle", "rust"),
+    ("metal", "water", "centrifuge", "submarine"),
+    ("metal", "fire", "gentle", "frying_pan"),
+    ("metal", "fire", "impact", "welding"),
+    ("metal", "earth", "gentle", "treasure"),
+    ("metal", "electricity", "gentle", "magnet"),
+    ("metal", "electricity", "impact", "laptop"),
+    ("metal", "cat", "centrifuge", "robot_vacuum"),
+    ("metal", "coffee", "gentle", "espresso"),
+    ("metal", "human", "centrifuge", "tinfoil_hat"),
+
+    # 2. Кружка (mug)
+    ("clay", "human", "gentle", "mug"),
+    ("clay", "water", "centrifuge", "mug"),
+    ("mug", "water", "gentle", "tea"),
+    ("mug", "fire", "gentle", "boiling_water"),
+    ("mug", "earth", "gentle", "cactus"),
+    ("mug", "air", "gentle", "dust"),
+    ("mug", "coffee", "gentle", "americano"),
+    ("mug", "coffee", "centrifuge", "cappuccino"),
+    ("mug", "cat", "gentle", "spilled_coffee"),
+    ("mug", "human", "gentle", "procrastination"),
+    ("mug", "electricity", "impact", "electroshock"),
+
+    # 3. Ноутбук (laptop)
+    ("programmer", "metal", "gentle", "laptop"),
+    ("laptop", "water", "impact", "brick"),
+    ("laptop", "fire", "gentle", "burnout"),
+    ("laptop", "earth", "gentle", "stone"),
+    ("laptop", "air", "gentle", "airplane"),
+    ("laptop", "human", "gentle", "programmer"),
+    ("laptop", "electricity", "centrifuge", "robot"),
+    ("laptop", "cat", "gentle", "warm_lap"),
+    ("laptop", "cat", "impact", "blue_screen"),
+    ("laptop", "cat", "centrifuge", "meme"),
+    ("laptop", "coffee", "gentle", "all_nighter"),
+
+    # 4. Бумага (paper)
+    ("swamp", "human", "gentle", "paper"),
+    ("forest", "water", "centrifuge", "paper"),
+    ("paper", "water", "gentle", "mud"),
+    ("paper", "fire", "gentle", "ash"),
+    ("paper", "earth", "gentle", "forest"),
+    ("paper", "air", "gentle", "airplane"),
+    ("paper", "wind", "gentle", "origami"),
+    ("paper", "human", "gentle", "student"),
+    ("paper", "electricity", "gentle", "laptop"),
+    ("paper", "cat", "impact", "confetti"),
+    ("paper", "money", "gentle", "inflation"),
+    ("paper", "barbecue", "gentle", "shaurma"),
+
+    # 5. Ткань (fabric)
+    ("cloud", "human", "gentle", "fabric"),
+    ("wind", "cat", "centrifuge", "fabric"),
+    ("fabric", "water", "gentle", "puddle"),
+    ("fabric", "fire", "gentle", "smoke"),
+    ("fabric", "earth", "gentle", "dacha_owner"),
+    ("fabric", "air", "gentle", "ghost"),
+    ("fabric", "air", "impact", "magic_carpet"),
+    ("fabric", "human", "gentle", "hero"),
+    ("fabric", "human", "impact", "couch_potato"),
+    ("fabric", "electricity", "gentle", "static_spark"),
+    ("fabric", "cat", "gentle", "purr_pile"),
+
+    # --- V6 Depth 2-3 Easter Eggs ---
+    ("chef", "bonfire", "impact", "shaurma"),
+    ("boiling_water", "chef", "gentle", "pelmeni"),
+    ("steam", "human", "gentle", "banya"),
+    ("human", "swamp", "impact", "goose"),
+    ("crowd", "air", "gentle", "pigeon"),
+    ("swamp", "friendship", "gentle", "capybara"),
+    ("dacha_owner", "water", "gentle", "cucumber"),
+    ("dacha_owner", "bonfire", "gentle", "grandma_pie"),
 ]
 
 
@@ -917,7 +1050,7 @@ def validate_seed_graph(data: dict[str, Any], schema: dict[str, Any]) -> dict[st
         assert syn_val in name_to_id, f"Synonym target {syn_val!r} does not match any element name"
 
     # 3. Recipe count & key normalization validation
-    assert 180 <= len(recipes) <= 270, f"Recipe count must be 180..270, got {len(recipes)}"
+    assert 250 <= len(recipes) <= 300, f"Recipe count must be 250..300, got {len(recipes)}"
     key_pattern = re.compile(r"^([^+:]+)\+([^+:]+):(gentle|impact|centrifuge)$")
     adjacency: dict[str, list[tuple[str, str]]] = {}
 
@@ -938,18 +1071,46 @@ def validate_seed_graph(data: dict[str, Any], schema: dict[str, Any]) -> dict[st
         if id_b != id_a:
             adjacency.setdefault(id_b, []).append((id_a, res_id))
 
-    # 4. All 30 depth-1 starter combinations present, and Human + Air -> Vozdukhan
+    # 4. All 30 depth-1 starter combinations present with distinct pure-alchemy results,
+    # onboarding reactions aligned (earth+water:gentle -> mud, air+fire:impact -> plasma,
+    # fire+fire:centrifuge -> wildfire), and Human + Air -> Vozdukhan
+    depth1_results: list[str] = []
     for i, id_a in enumerate(STARTER_IDS):
         for id_b in STARTER_IDS[i:]:
             for cond in CONDITIONS:
                 k = canonical_key(elements[id_a]["name"], elements[id_b]["name"], cond, synonyms)
                 assert k in recipes, f"Missing starter depth-1 recipe: {k!r}"
+                depth1_results.append(recipes[k])
+
+    assert len(depth1_results) == 30 and len(set(depth1_results)) == 30, (
+        "All 30 starter depth-1 recipes must produce distinct elements"
+    )
+    assert recipes.get(canonical_key("Земля", "Вода", "gentle", synonyms)) == "mud", (
+        "earth + water : gentle must produce mud"
+    )
+    assert recipes.get(canonical_key("Воздух", "Огонь", "impact", synonyms)) == "plasma", (
+        "air + fire : impact must produce plasma"
+    )
+    assert recipes.get(canonical_key("Огонь", "Огонь", "centrifuge", synonyms)) == "wildfire", (
+        "fire + fire : centrifuge must produce wildfire"
+    )
 
     for cond in CONDITIONS:
         vk = canonical_key("Человек", "Воздух", cond, synonyms)
         assert recipes.get(vk) == "vozdukhan", f"Человек + Воздух ({cond}) must produce vozdukhan"
         bw = canonical_key("Костёр", "Вода", cond, synonyms)
         assert recipes.get(bw) != "borscht", f"Костёр + Вода ({cond}) must NOT produce borscht"
+
+    # 4b. Core Cheat-Scanner items exist and have recipes
+    for scan_id in ("fabric", "laptop", "mug", "paper", "metal"):
+        assert scan_id in elements, f"Missing core Cheat-Scanner element: {scan_id!r}"
+        scan_name_norm = normalize_lemma(elements[scan_id]["name"])
+        scan_recipe_count = sum(
+            1 for rk in recipes if scan_name_norm in rk.split(":", 1)[0].split("+")
+        )
+        assert scan_recipe_count >= 4, (
+            f"Cheat-Scanner element {scan_id!r} needs >= 4 recipes, got {scan_recipe_count}"
+        )
 
     # 5. BFS reachability from starters + collapse-unlock roots (100% of elements reachable via recipes)
     roots = [*STARTER_IDS, *UNLOCK_IDS]

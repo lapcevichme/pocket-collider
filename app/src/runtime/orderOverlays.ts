@@ -1,16 +1,29 @@
-// UIModal overlays for Pocket Collider V3 (Teenage Engineering / Braun hardware aesthetic):
-// 1. Judge Verdict Modal (order prompt, submitted element, 0..100% score, stamp, verdict, share())
+// UIModal overlays for Pocket Collider V6 (Teenage Engineering / Braun hardware aesthetic):
+// 1. Judge Verdict Modal (order prompt, submitted element, 0..100% score, patience lamps,
+//    positive/negative resonance delta, stamp, verdict, penalty trigger, share())
 // 2. Roguelike Mutator Picker Modal (Balatro-style 1-of-3 physical mutator cards after Collapse)
 
-import type {
-  ElementDef,
-  JudgeApiResponse,
-  JudgeReactionTag,
-  MutatorDef,
-  OrderDef,
-  SeedGraphData,
+import {
+  JUDGE_PATIENCE,
+  type ElementDef,
+  type JudgeApiResponse,
+  type JudgeReactionTag,
+  type MutatorDef,
+  type OrderDef,
+  type OrderPenaltyResult,
+  type PenaltyScenarioDef,
+  type SeedGraphData,
 } from '../domain/index'
 import { TE_THEME } from './theme'
+
+export function formatPatienceLamps(
+  patience: number,
+  maxLamps: number = JUDGE_PATIENCE.MAX_LAMPS,
+): string {
+  const safeMax = Math.max(1, Math.round(maxLamps))
+  const filled = Math.max(0, Math.min(safeMax, Math.round(patience)))
+  return `${'●'.repeat(filled)}${'○'.repeat(safeMax - filled)}`
+}
 
 const REACTION_LABELS_RU: Record<JudgeReactionTag, string> = {
   genius: 'ГЕНИАЛЬНО',
@@ -56,6 +69,7 @@ export async function shareJudgeCard(
   order: OrderDef,
   element: ElementDef,
   result: JudgeApiResponse,
+  attemptResult?: OrderPenaltyResult | null,
 ): Promise<boolean> {
   try {
     const tag = result.reaction_tag
@@ -122,13 +136,13 @@ export async function shareJudgeCard(
       card.fillText(line, 230, 232 + idx * 24)
     })
 
-    card.fillStyle = TE_THEME.accent.phosphor
+    const isStrike = Boolean(attemptResult?.isStrike)
+    const resonanceLine = isStrike && attemptResult
+      ? `-${attemptResult.penaltyPercent}% РЕЗОНАНС   ·   POCKET COLLIDER V6`
+      : `+${result.resonance_bonus}% РЕЗОНАНС   ·   POCKET COLLIDER V6`
+    card.fillStyle = isStrike ? TE_THEME.accent.danger : TE_THEME.accent.phosphor
     card.font = 'bold 18px sans-serif'
-    card.fillText(
-      `+${result.resonance_bonus}% РЕЗОНАНС   ·   POCKET COLLIDER V3`,
-      230,
-      358,
-    )
+    card.fillText(resonanceLine, 230, 358)
 
     const file = await card.toFile('pocket-collider-verdict.png')
     const shareText = `Pocket Collider — Заказ «${order.shortPrompt}»: сдал [${element.code}] ${element.name} → ${scorePct}% (${stampLabel})! «${result.verdict}»`
@@ -144,24 +158,46 @@ export async function shareJudgeCard(
 
 export interface JudgeModalHandle {
   modal: UIModal
-  openLoading: (order: OrderDef, element: ElementDef) => void
-  setResult: (result: JudgeApiResponse) => void
+  openLoading: (order: OrderDef, element: ElementDef, patienceBefore?: number) => void
+  setResult: (result: JudgeApiResponse, attemptResult?: OrderPenaltyResult | null) => void
   close: () => void
 }
 
 export function createJudgeModal(callbacks: {
   onNextOrder: () => void
-  onShare: (order: OrderDef, element: ElementDef, result: JudgeApiResponse) => void
+  onRetryOrder?: () => void
+  onAcceptPenalty?: (scenario: PenaltyScenarioDef) => void
+  onShare: (
+    order: OrderDef,
+    element: ElementDef,
+    result: JudgeApiResponse,
+    attemptResult?: OrderPenaltyResult | null,
+  ) => void
   onClose?: () => void
 }): JudgeModalHandle {
   const orderSig = signal<OrderDef | null>(null)
   const elementSig = signal<ElementDef | null>(null)
   const resultSig = signal<JudgeApiResponse | null>(null)
+  const attemptSig = signal<OrderPenaltyResult | null>(null)
+  const patienceSig = signal<number>(JUDGE_PATIENCE.MAX_LAMPS)
   const loadingSig = signal(false)
 
   const headerText = () => {
     const o = orderSig.value
     return o ? `📻  ${o.caller.toUpperCase()}` : '📻  КВАНТОВЫЙ ЗАКАЗ'
+  }
+
+  const patienceText = () => {
+    const p = patienceSig.value
+    const lamps = formatPatienceLamps(p)
+    return p <= 0 ? `${lamps} (0/3)` : `${lamps} (${p}/${JUDGE_PATIENCE.MAX_LAMPS})`
+  }
+
+  const patienceColor = () => {
+    const p = patienceSig.value
+    if (p <= 1) return TE_THEME.accent.danger
+    if (p === 2) return TE_THEME.accent.amber
+    return TE_THEME.accent.phosphor
   }
 
   const scoreText = () => {
@@ -178,6 +214,54 @@ export function createJudgeModal(callbacks: {
   const stampColor = () => {
     const r = resultSig.value
     return r ? getReactionColor(r.reaction_tag) : TE_THEME.text.primary
+  }
+
+  const resonanceBadgeText = () => {
+    const attempt = attemptSig.value
+    if (attempt?.isStrike) {
+      return `-${attempt.penaltyPercent}% РЕЗОНАНС`
+    }
+    const r = resultSig.value
+    return r ? `+${r.resonance_bonus}% РЕЗОНАНС` : ''
+  }
+
+  const resonanceBadgeColor = () => {
+    const attempt = attemptSig.value
+    return attempt?.isStrike ? TE_THEME.accent.danger : TE_THEME.accent.phosphor
+  }
+
+  const strikeNoteText = () => {
+    const attempt = attemptSig.value
+    if (!attempt?.isStrike) return ''
+    if (attempt.triggeredPenalty) {
+      return `⚠ ТЕРПЕНИЕ 0/3 · ${attempt.triggeredPenalty.title.toUpperCase()}`
+    }
+    if (attempt.isRawStarter) {
+      return '⚠ СЫРОЙ СТАРТЕР (-1 ЛАМПА ТЕРПЕНИЯ)'
+    }
+    if (attempt.isDuplicate) {
+      return '⚠ ДУБЛЬ В ЗАКАЗЕ (-1 ЛАМПА ТЕРПЕНИЯ)'
+    }
+    return '⚠ НЕЗАЧЁТ (-1 ЛАМПА ТЕРПЕНИЯ)'
+  }
+
+  const primaryButtonText = () => {
+    const attempt = attemptSig.value
+    if (attempt?.triggeredPenalty) return 'ПРИНЯТЬ НАКАЗАНИЕ'
+    if (attempt?.isStrike) return 'ПОПРОБОВАТЬ СНОВА'
+    return 'СЛЕДУЮЩИЙ ЗАКАЗ'
+  }
+
+  const primaryButtonBg = () => {
+    const attempt = attemptSig.value
+    if (attempt?.triggeredPenalty) return TE_THEME.accent.danger
+    if (attempt?.isStrike) return TE_THEME.accent.amber
+    return TE_THEME.accent.phosphor
+  }
+
+  const primaryButtonTextColor = () => {
+    const attempt = attemptSig.value
+    return attempt?.triggeredPenalty ? TE_THEME.text.onSignal : TE_THEME.text.onAccent
   }
 
   const submittedPill = UIRow(
@@ -264,13 +348,10 @@ export function createJudgeModal(callbacks: {
           paddingVertical: 3,
           borderRadius: TE_THEME.radius.sm,
         }),
-        UIText(() => {
-          const r = resultSig.value
-          return r ? `+${r.resonance_bonus}% РЕЗОНАНС` : ''
-        }).style({
+        UIText(resonanceBadgeText).style({
           fontSize: 11.5,
           fontWeight: 'bold',
-          color: TE_THEME.accent.phosphor,
+          color: resonanceBadgeColor,
         }),
       ).style({
         gap: 4,
@@ -280,6 +361,14 @@ export function createJudgeModal(callbacks: {
       gap: 14,
       alignItems: 'center',
       justifyContent: 'space-between',
+    }),
+    UIText(strikeNoteText).style({
+      display: () => (attemptSig.value?.isStrike ? 'flex' : 'none'),
+      fontSize: 10.5,
+      fontWeight: 'bold',
+      color: () =>
+        attemptSig.value?.triggeredPenalty ? TE_THEME.accent.danger : TE_THEME.accent.amber,
+      textWrap: 'wrap',
     }),
     UIText(() => {
       const r = resultSig.value
@@ -291,56 +380,71 @@ export function createJudgeModal(callbacks: {
     }),
   ).style({
     display: () => (!loadingSig.value && resultSig.value !== null ? 'flex' : 'none'),
-    gap: 10,
+    gap: 8,
     backgroundColor: TE_THEME.bg.surface,
     borderWidth: 1.5,
-    borderColor: stampColor,
+    borderColor: () => (attemptSig.value?.isStrike ? TE_THEME.accent.danger : stampColor()),
     borderRadius: TE_THEME.radius.lg,
     padding: 14,
   })
 
   const shareBtn = UIButton(
     UIText('ПОДЕЛИТЬСЯ').style({
-      fontSize: 12.5,
+      fontSize: 11.5,
       fontWeight: 'bold',
       color: TE_THEME.text.onSignal,
+      textWrap: 'nowrap',
     }),
   )
     .named('btn_judge_share')
     .style({
       backgroundColor: TE_THEME.accent.signal,
-      padding: 11,
+      paddingHorizontal: 10,
+      paddingVertical: 11,
       borderRadius: TE_THEME.radius.md,
       justifyContent: 'center',
-      flexGrow: 1,
+      alignItems: 'center',
+      flexShrink: 0,
     })
     .onClick(() => {
       const order = orderSig.value
       const el = elementSig.value
       const res = resultSig.value
       if (order && el && res) {
-        callbacks.onShare(order, el, res)
+        callbacks.onShare(order, el, res, attemptSig.value)
       }
     })
 
   const nextOrderBtn = UIButton(
-    UIText('СЛЕДУЮЩИЙ ЗАКАЗ').style({
-      fontSize: 12.5,
+    UIText(primaryButtonText).style({
+      fontSize: 11.5,
       fontWeight: 'bold',
-      color: TE_THEME.text.onAccent,
+      color: primaryButtonTextColor,
+      textWrap: 'nowrap',
     }),
   )
     .named('btn_judge_next')
     .style({
-      backgroundColor: TE_THEME.accent.phosphor,
-      padding: 11,
+      backgroundColor: primaryButtonBg,
+      paddingHorizontal: 10,
+      paddingVertical: 11,
       borderRadius: TE_THEME.radius.md,
       justifyContent: 'center',
+      alignItems: 'center',
       flexGrow: 1,
+      flexShrink: 1,
+      minWidth: 0,
     })
     .onClick(() => {
+      const attempt = attemptSig.value
       modal.hide()
-      callbacks.onNextOrder()
+      if (attempt?.triggeredPenalty) {
+        callbacks.onAcceptPenalty?.(attempt.triggeredPenalty)
+      } else if (attempt?.isStrike) {
+        callbacks.onRetryOrder?.()
+      } else {
+        callbacks.onNextOrder()
+      }
     })
 
   const actionRow = UIRow(shareBtn, nextOrderBtn).style({
@@ -349,10 +453,27 @@ export function createJudgeModal(callbacks: {
   })
 
   const modal = UIModal(
-    UIText(headerText).style({
-      fontSize: 11,
-      fontWeight: 'bold',
-      color: TE_THEME.accent.amber,
+    UIRow(
+      UIText(headerText).style({
+        fontSize: 11,
+        fontWeight: 'bold',
+        color: TE_THEME.accent.amber,
+        flexGrow: 1,
+        flexShrink: 1,
+        minWidth: 0,
+        textWrap: 'wrap',
+      }),
+      UIText(patienceText).style({
+        fontSize: 10.5,
+        fontWeight: 'bold',
+        color: patienceColor,
+        flexShrink: 0,
+        textWrap: 'nowrap',
+      }),
+    ).style({
+      gap: 8,
+      alignItems: 'center',
+      justifyContent: 'space-between',
     }),
     UIText(() => orderSig.value?.prompt ?? '').style({
       fontSize: 13,
@@ -378,24 +499,35 @@ export function createJudgeModal(callbacks: {
     })
     .onDismiss(() => {
       if (loadingSig.value) return
+      const attempt = attemptSig.value
       modal.hide()
-      callbacks.onClose?.()
+      if (attempt?.triggeredPenalty) {
+        callbacks.onAcceptPenalty?.(attempt.triggeredPenalty)
+      } else {
+        callbacks.onClose?.()
+      }
     })
 
   return {
     modal,
-    openLoading(order: OrderDef, element: ElementDef) {
+    openLoading(order: OrderDef, element: ElementDef, patienceBefore = JUDGE_PATIENCE.MAX_LAMPS) {
       orderSig.value = order
       elementSig.value = element
       resultSig.value = null
+      attemptSig.value = null
+      patienceSig.value = patienceBefore
       loadingSig.value = true
       modal.dismissible(false)
       modal.show()
     },
-    setResult(result: JudgeApiResponse) {
+    setResult(result: JudgeApiResponse, attemptResult?: OrderPenaltyResult | null) {
       resultSig.value = result
+      attemptSig.value = attemptResult ?? null
+      if (attemptResult) {
+        patienceSig.value = attemptResult.patienceRemaining
+      }
       loadingSig.value = false
-      modal.dismissible(true)
+      modal.dismissible(!attemptResult?.triggeredPenalty)
     },
     close() {
       loadingSig.value = false

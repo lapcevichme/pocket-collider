@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import logging
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -58,23 +60,35 @@ _SYSTEM_PROMPT = (
 )
 
 _JUDGE_SYSTEM_PROMPT = (
-    "Ты — язвительный Квантовый Судья в игре Pocket Collider V4. "
+    "Ты — Квантовый Судья в игре Pocket Collider V6. "
     "Игрок сдал синтезированный элемент под безумный запрос заказчика. "
-    "Оцени, насколько смешно, изобретательно или катастрофично это решает заказ, и верни строго JSON по схеме.\n"
+    "Оцени, насколько смешно, изобретательно или катастрофично это решает заказ, "
+    "полностью отыгрывая выданную роль судьи, и верни строго JSON по схеме.\n"
     "Правила:\n"
-    "1) score: целое 0..100 (не жадничай за смешные и неожиданные решения, но громи откровенный провал).\n"
+    "1) score: целое 0..100 (не жадничай за смешные и изобретательные решения; "
+    "за сырой стартер или дубль ставь 0..25).\n"
     "2) reaction_tag: одно из [genius, chaotic, disaster, meh].\n"
-    "3) verdict: короткая, едкая шутка-вердикт на русском (<= 140 символов) с реакцией заказчика и прибора."
+    "3) verdict: короткая, острая шутка-вердикт на русском (<= 140 символов) в голосе выбранной роли, "
+    "без офисных штампов, если сам заказ не про офис.\n"
+    "4) НЕ повторяй формулировки из прошлых вердиктов, если они переданы в запросе."
 )
 
 _SCAN_SYSTEM_PROMPT = (
-    "Ты — Vision-сканер карманного квантового реактора Pocket Collider V4. "
-    "Рассмотри реальный предмет на фото со стола/вокруг пользователя и преврати его в игровой элемент реактора.\n"
+    "Ты — Vision-сканер карманного квантового реактора Pocket Collider V6. "
+    "Рассмотри реальный предмет на фото со стола/вокруг пользователя и преврати его в базовый игровой элемент, "
+    "чтобы он затем логично скрещивался с другими элементами в реакторе.\n"
     "Верни строго JSON {detected_object, element} по схеме:\n"
     "1) detected_object: что именно на фото (1–3 слова по-русски, <= 64 символов).\n"
-    "2) element: полностью по схеме элемента — весёлое русское name (2–22 символа), ASCII id и code, "
-    "подходящее physics behavior, яркие цвета #RRGGBB под тёмный корпус #121210, "
-    "и едкий смешной русский flavor (<= 64 символов) про этот предмет со стола!"
+    "2) element.name: СТРОГО чистое, базовое русское существительное в именительном падеже "
+    "(1–2 слова, с заглавной буквы, 2–22 символа) БЕЗ шуток, мемных эпитетов и украшательств! "
+    "Примеры нормализации: одеяло/плед/футболка -> Ткань, ноутбук/макбук -> Ноутбук, "
+    "кружка/чашка -> Кружка, растение/кактус/цветок -> Растение, "
+    "лист/тетрадь/блокнот -> Бумага, ключ/ложка/монета -> Металл, "
+    "наушники -> Наушники, зарядка/кабель -> Зарядка, клавиатура -> Клавиатура, пульт -> Пульт.\n"
+    "3) element.flavor: ВЕСЬ юмор, сарказм и шутку про предмет переноси СТРОГО в flavor (по-русски, <= 64 символов)!\n"
+    "4) Остальные поля element строго по схеме: ASCII id (snake_case, 2–32), code (1–3 латинских символа), "
+    "подходящие shape и physics behavior, яркие цвета #RRGGBB под тёмный корпус #121210 (primary lightness >= 0.45), "
+    "mass (0.3..4.0), gravity_scale (-0.5..1.5), radius (18..34)."
 )
 
 _JUDGE_JSON_SCHEMA: dict[str, Any] = {
@@ -95,6 +109,132 @@ _VALID_TAGS: frozenset[str] = frozenset({"genius", "chaotic", "disaster", "meh"}
 _BANNED_FILLER_NAMES: frozenset[str] = frozenset(
     {"аквауглерод", "гидроуглерод", "гидрокарбон", "термоуглерод", "пироуглерод"}
 )
+
+
+@dataclass(frozen=True)
+class JudgePersona:
+    """Distinct Judge persona/mood for /judge prompt rotation."""
+
+    id: str
+    title: str
+    voice_instruction: str
+
+
+JUDGE_PERSONAS: tuple[JudgePersona, ...] = (
+    JudgePersona(
+        id="hot_chef",
+        title="Вспыльчивый шеф-повар",
+        voice_instruction=(
+            "Реагируй как шеф на адской кухне: кричи про прожарку, сырые ингредиенты и вкус подачи, "
+            "но бурно хвали дерзкое идеальное блюдо."
+        ),
+    ),
+    JudgePersona(
+        id="gost_inspector",
+        title="Дотошный инспектор ГОСТ",
+        voice_instruction=(
+            "Говори как въедливый приборный ревизор: цепляйся к квантовым пломбам, параграфам допуска, "
+            "погрешностям и инструкции по эксплуатации колбы."
+        ),
+    ),
+    JudgePersona(
+        id="scipop_host",
+        title="Восторженный ведущий научпопа",
+        voice_instruction=(
+            "Комментируй как харизматичный ведущий экспериментального шоу: с азартом и юмором "
+            "объясняй физику удачи или феерического взрыва."
+        ),
+    ),
+    JudgePersona(
+        id="sarcastic_cat",
+        title="Саркастичный кот-критик",
+        voice_instruction=(
+            "Смотри на реактор с высоты шкафа с ленивым презрением: оценивай, достойно ли это "
+            "внимания или хочется просто сбросить сферу лапой со стола."
+        ),
+    ),
+    JudgePersona(
+        id="drama_critic",
+        title="Пафосный театральный критик",
+        voice_instruction=(
+            "Разбирай сдачу как громкую премьеру на сцене: драматургия, катарсис, крушение декораций "
+            "или триумфальный выход на бис."
+        ),
+    ),
+    JudgePersona(
+        id="standup_comic",
+        title="Ироничный стендап-комик",
+        voice_instruction=(
+            "Бей острыми бытовыми наблюдениями и панчлайнами, подкалывай игрока и заказчика "
+            "так, будто весь зал реактора наблюдает за этим номером."
+        ),
+    ),
+)
+
+
+def select_judge_persona(
+    order_id: str,
+    element_name: str,
+    attempt_number: int | None = None,
+    mood_seed: int | None = None,
+) -> JudgePersona:
+    """Deterministically rotate through the 6 Judge personas using submission context."""
+    base_key = f"{normalize_text(order_id)}|{normalize_text(element_name)}"
+    digest = hashlib.sha256(base_key.encode("utf-8")).digest()
+    base_idx = int.from_bytes(digest[:4], "big")
+    attempt_offset = (attempt_number - 1) if attempt_number is not None else 0
+    seed_offset = mood_seed if mood_seed is not None else 0
+    idx = (base_idx + attempt_offset + seed_offset) % len(JUDGE_PERSONAS)
+    return JUDGE_PERSONAS[idx]
+
+
+def build_judge_user_prompt(
+    order_id: str,
+    order_text: str,
+    element_name: str,
+    behavior: ElementBehavior,
+    flavor: str,
+    condition: Condition | None = None,
+    attempt_number: int | None = None,
+    recent_verdicts: Sequence[str] | None = None,
+    is_raw_starter: bool | None = None,
+    is_duplicate: bool | None = None,
+    mood_seed: int | None = None,
+) -> str:
+    """Assemble the /judge user prompt with rotated persona, strike context, and anti-repetition."""
+    persona = select_judge_persona(
+        order_id=order_id,
+        element_name=element_name,
+        attempt_number=attempt_number,
+        mood_seed=mood_seed,
+    )
+    lines: list[str] = [
+        f"Характер судьи: {persona.title} — {persona.voice_instruction}",
+        f"Заказ ({order_id}): {order_text}",
+        f"Сданный элемент: {element_name} (behavior={behavior})",
+        f"Описание элемента: {flavor or 'нет'}",
+        f"Режим синтеза: {condition or 'не указан'}",
+    ]
+    if attempt_number is not None:
+        urgency = " (терпение на исходе!)" if attempt_number >= 3 else ""
+        lines.append(f"Попытка по заказу: {attempt_number}{urgency}")
+    if is_raw_starter:
+        lines.append(
+            "ВНИМАНИЕ: игрок подсунул сырой стартовый элемент без синтеза! "
+            "Высмей лень, поставь низкий score (0–25) и тег disaster или meh."
+        )
+    if is_duplicate:
+        lines.append(
+            "ВНИМАНИЕ: игрок сдал дубликат уже проверенного в этом заказе элемента! "
+            "Высмей повтор, поставь низкий score (0–25) и тег disaster или meh."
+        )
+    cleaned_recent = [v.strip() for v in (recent_verdicts or ()) if isinstance(v, str) and v.strip()]
+    if cleaned_recent:
+        lines.append("НЕ повторяй формулировки из прошлых вердиктов:")
+        for prev in cleaned_recent:
+            lines.append(f"- {prev}")
+    lines.append("Вынеси вердикт:")
+    return "\n".join(lines)
 
 
 @dataclass(frozen=True)
@@ -454,18 +594,29 @@ class OpenRouterSynthClient:
         behavior: ElementBehavior,
         flavor: str,
         condition: Condition | None = None,
+        attempt_number: int | None = None,
+        recent_verdicts: Sequence[str] | None = None,
+        is_raw_starter: bool | None = None,
+        is_duplicate: bool | None = None,
+        mood_seed: int | None = None,
     ) -> tuple[JudgeLlmResult | None, TokenUsage | None]:
         """Call OpenRouter to roast/score a Quantum Order submission."""
         models = _dedupe_models(
             self.settings.openrouter_model,
             self.settings.openrouter_fallback_models,
         )
-        user_prompt = (
-            f"Заказ ({order_id}): {order_text}\n"
-            f"Сданный элемент: {element_name} (behavior={behavior})\n"
-            f"Описание элемента: {flavor or 'нет'}\n"
-            f"Режим синтеза: {condition or 'не указан'}\n"
-            "Вынеси вердикт:"
+        user_prompt = build_judge_user_prompt(
+            order_id=order_id,
+            order_text=order_text,
+            element_name=element_name,
+            behavior=behavior,
+            flavor=flavor,
+            condition=condition,
+            attempt_number=attempt_number,
+            recent_verdicts=recent_verdicts,
+            is_raw_starter=is_raw_starter,
+            is_duplicate=is_duplicate,
+            mood_seed=mood_seed,
         )
         payload: dict[str, Any] = {
             "model": self.settings.openrouter_model,

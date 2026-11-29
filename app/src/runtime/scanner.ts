@@ -1,4 +1,4 @@
-// Optical scanner modal (PC-04 // ОПТИЧЕСКИЙ СКАНЕР) for Pocket Collider V3.
+// Cheat-scanner modal (PC-04 // ЧИТ-СКАНЕР) for Pocket Collider V6.
 // Strictly lazy camera lifecycle: UICameraNode is NEVER constructed or mounted until open()
 // so the app triggers zero permission prompts during the first 30 seconds at startup.
 
@@ -17,14 +17,16 @@ export interface ScannerModalHandle {
   close: () => void
 }
 
-const DEFAULT_STATUS_TEXT = 'Наведи на кружку, ноутбук, кота или стол'
+const DEFAULT_STATUS_TEXT = 'Наведи камеру на предмет со стола или жми 🎲 СТОЛ'
 const SCANNING_STATUS_TEXT = 'СКАНИРУЮ ОБЪЕКТ...'
+const SCANNER_PREVIEW_WIDTH = 260
+const SCANNER_PREVIEW_HEIGHT = 320
 
-// 10 curated desk objects strictly conforming to shared/element.schema.json (HSL L >= 0.45).
+// 10 curated desk objects using clean base Russian nouns strictly conforming to shared/element.schema.json (HSL L >= 0.45).
 const DESK_OBJECTS_POOL: ReadonlyArray<ElementDef> = [
   {
-    id: 'desk_cold_mug',
-    name: 'Остывшая кружка',
+    id: 'desk_mug',
+    name: 'Кружка',
     code: 'Mg',
     shape: 'wave',
     color_primary: '#B8845A',
@@ -36,60 +38,8 @@ const DESK_OBJECTS_POOL: ReadonlyArray<ElementDef> = [
     flavor: 'Кофе внутри давно перешёл в форму жизни.',
   },
   {
-    id: 'desk_charger_1pct',
-    name: 'Зарядка 1%',
-    code: 'Ch',
-    shape: 'star',
-    color_primary: '#E85A2A',
-    color_secondary: '#FED7AA',
-    behavior: 'chain_spark',
-    mass: 0.6,
-    gravity_scale: 0.35,
-    radius: 20,
-    flavor: 'Держится на одном изгибе кабеля и молитве.',
-  },
-  {
-    id: 'desk_mech_keyboard',
-    name: 'Механическая клава',
-    code: 'Kb',
-    shape: 'hex',
-    color_primary: '#5E8FB8',
-    color_secondary: '#DBEAFE',
-    behavior: 'repel',
-    mass: 1.8,
-    gravity_scale: 1.05,
-    radius: 25,
-    flavor: 'Щёлкает громче, чем твои мысли в 3 ночи.',
-  },
-  {
-    id: 'desk_lost_sock',
-    name: 'Потерянный носок',
-    code: 'Sk',
-    shape: 'orb',
-    color_primary: '#9E7BB5',
-    color_secondary: '#F3E8FF',
-    behavior: 'orbit',
-    mass: 0.5,
-    gravity_scale: -0.2,
-    radius: 21,
-    flavor: 'Вернулся из квантового барабана стиралки.',
-  },
-  {
-    id: 'desk_yellow_sticky',
-    name: 'Жёлтый стикер',
-    code: 'St',
-    shape: 'crystal',
-    color_primary: '#D9A036',
-    color_secondary: '#FEF3C7',
-    behavior: 'unstable',
-    mass: 0.35,
-    gravity_scale: -0.35,
-    radius: 19,
-    flavor: 'На нём написано «СРОЧНО», но год не указан.',
-  },
-  {
-    id: 'desk_tired_laptop',
-    name: 'Уставший ноутбук',
+    id: 'desk_laptop',
+    name: 'Ноутбук',
     code: 'Lp',
     shape: 'core',
     color_primary: '#7C8594',
@@ -101,34 +51,86 @@ const DESK_OBJECTS_POOL: ReadonlyArray<ElementDef> = [
     flavor: 'Кулер уже звучит как Боинг на взлёте.',
   },
   {
-    id: 'desk_dusty_cactus',
-    name: 'Пыльный кактус',
-    code: 'Cx',
+    id: 'desk_fabric',
+    name: 'Ткань',
+    code: 'Fb',
+    shape: 'orb',
+    color_primary: '#9E7BB5',
+    color_secondary: '#F3E8FF',
+    behavior: 'orbit',
+    mass: 0.5,
+    gravity_scale: -0.2,
+    radius: 21,
+    flavor: 'Вернулась из квантового барабана стиралки.',
+  },
+  {
+    id: 'desk_paper',
+    name: 'Бумага',
+    code: 'Pp',
+    shape: 'crystal',
+    color_primary: '#D9A036',
+    color_secondary: '#FEF3C7',
+    behavior: 'unstable',
+    mass: 0.35,
+    gravity_scale: -0.35,
+    radius: 19,
+    flavor: 'На ней написано «СРОЧНО», но год не указан.',
+  },
+  {
+    id: 'desk_metal',
+    name: 'Металл',
+    code: 'Fe',
+    shape: 'hex',
+    color_primary: '#8FA8B8',
+    color_secondary: '#F1F5F9',
+    behavior: 'gravity_well',
+    mass: 2.8,
+    gravity_scale: 1.25,
+    radius: 25,
+    flavor: 'Тяжёлый сплав ложек, ключей и секретных гаек.',
+  },
+  {
+    id: 'desk_plant',
+    name: 'Растение',
+    code: 'Pl',
     shape: 'star',
-    color_primary: '#4D9E7A',
+    color_primary: '#54A882',
     color_secondary: '#D1FAE5',
     behavior: 'repel',
     mass: 1.1,
     gravity_scale: 0.7,
     radius: 22,
-    flavor: 'Не поливался с прошлого релиза. Живёт из злости.',
+    flavor: 'Не поливалось с прошлого релиза. Живёт из злости.',
   },
   {
-    id: 'desk_empty_plate',
-    name: 'Пустая тарелка',
-    code: 'Pl',
-    shape: 'ring',
-    color_primary: '#8FA8B8',
-    color_secondary: '#F1F5F9',
-    behavior: 'gravity_well',
-    mass: 1.5,
-    gravity_scale: 0.95,
-    radius: 24,
-    flavor: 'Хранит археологический слой крошек от пиццы.',
+    id: 'desk_charger',
+    name: 'Зарядка',
+    code: 'Ch',
+    shape: 'star',
+    color_primary: '#E85A2A',
+    color_secondary: '#FED7AA',
+    behavior: 'chain_spark',
+    mass: 0.6,
+    gravity_scale: 0.35,
+    radius: 20,
+    flavor: 'Держится на одном изгибе кабеля и молитве.',
   },
   {
-    id: 'desk_tangled_phones',
-    name: 'Наушники-узел',
+    id: 'desk_keyboard',
+    name: 'Клавиатура',
+    code: 'Kb',
+    shape: 'hex',
+    color_primary: '#5E8FB8',
+    color_secondary: '#DBEAFE',
+    behavior: 'repel',
+    mass: 1.8,
+    gravity_scale: 1.05,
+    radius: 25,
+    flavor: 'Щёлкает громче, чем твои мысли в 3 ночи.',
+  },
+  {
+    id: 'desk_headphones',
+    name: 'Наушники',
     code: 'Hp',
     shape: 'ring',
     color_primary: '#CF5D57',
@@ -140,8 +142,8 @@ const DESK_OBJECTS_POOL: ReadonlyArray<ElementDef> = [
     flavor: 'Топологический парадокс: завязались в кармане.',
   },
   {
-    id: 'desk_omni_remote',
-    name: 'Пульт от всего',
+    id: 'desk_remote',
+    name: 'Пульт',
     code: 'Rm',
     shape: 'hex',
     color_primary: '#6A8E9E',
@@ -308,7 +310,7 @@ export function createScannerModal(options: {
     !scanningSig.value && activeCameraSig.value !== null && errorSig.value === null
 
   const fallbackPreviewCard = UIColumn(
-    UIText('[ 📷 ОПТИЧЕСКИЙ СЛОТ ]').style({
+    UIText('[ 📷 ЧИТ-СКАНЕР ]').style({
       fontSize: 12,
       fontWeight: 'bold',
       color: TE_THEME.accent.amber,
@@ -328,7 +330,8 @@ export function createScannerModal(options: {
       textWrap: 'wrap',
     }),
   ).style({
-    height: 280,
+    width: SCANNER_PREVIEW_WIDTH,
+    height: SCANNER_PREVIEW_HEIGHT,
     padding: 20,
     gap: 8,
     justifyContent: 'center',
@@ -342,7 +345,11 @@ export function createScannerModal(options: {
     }
     return [fallbackPreviewCard]
   }).style({
-    height: 280,
+    width: SCANNER_PREVIEW_WIDTH,
+    height: SCANNER_PREVIEW_HEIGHT,
+    alignSelf: 'center',
+    justifyContent: 'center',
+    alignItems: 'center',
     borderRadius: TE_THEME.radius.md,
     overflow: 'hidden',
     backgroundColor: TE_THEME.bg.surface,
@@ -375,13 +382,23 @@ export function createScannerModal(options: {
     })
 
   const headerRow = UIRow(
-    UIText('PC-04 // ОПТИЧЕСКИЙ СКАНЕР').style({
-      fontSize: 11.5,
-      fontWeight: 'bold',
-      color: TE_THEME.accent.amber,
+    UIColumn(
+      UIText('PC-04 // ЧИТ-СКАНЕР').style({
+        fontSize: 12,
+        fontWeight: 'bold',
+        color: TE_THEME.accent.amber,
+        textWrap: 'wrap',
+      }),
+      UIText('Взломай реальность — закинь любой предмет со стола в реактор!').style({
+        fontSize: 10.5,
+        color: TE_THEME.text.secondary,
+        textWrap: 'wrap',
+      }),
+    ).style({
+      gap: 2,
+      flexGrow: 1,
       flexShrink: 1,
       minWidth: 0,
-      textWrap: 'wrap',
     }),
     closeBtn,
   ).style({
@@ -523,8 +540,8 @@ export function createScannerModal(options: {
       left: 16,
       right: 16,
       maxHeight: '90%',
-      padding: 14,
-      gap: 10,
+      padding: 12,
+      gap: 8,
       borderRadius: TE_THEME.radius.modal,
       backgroundColor: TE_THEME.bg.modal,
       borderWidth: 1,
@@ -544,8 +561,9 @@ export function createScannerModal(options: {
     if (typeof UICameraNode !== 'undefined' && UICameraNode.supported) {
       try {
         const camera = UICameraNode({ facingMode: facingSig.value }).style({
-          width: '100%',
-          height: 280,
+          width: SCANNER_PREVIEW_WIDTH,
+          height: SCANNER_PREVIEW_HEIGHT,
+          alignSelf: 'center',
         })
         camera.onError((err) => {
           const msg = err && typeof err.message === 'string' ? err.message : 'permission_or_hw'

@@ -11,9 +11,19 @@ import httpx
 import jsonschema
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app.config import BACKEND_ROOT, Settings, load_settings
-from app.llm import _CONDITION_DESCRIPTIONS, _SYSTEM_PROMPT, validate_llm_element
+from app.llm import (
+    _CONDITION_DESCRIPTIONS,
+    _SCAN_SYSTEM_PROMPT,
+    _SYSTEM_PROMPT,
+    JUDGE_PERSONAS,
+    build_judge_user_prompt,
+    select_judge_persona,
+    validate_llm_element,
+)
+from app.models import JudgeRequest
 
 
 def _valid_llm_element(
@@ -440,7 +450,7 @@ def test_scan_endpoint_multipart_json_and_invalid_fallbacks(
                 "detected_object": "механическая клавиатура",
                 "element": {
                     "id": "clacky_keyboard",
-                    "name": "Громкая Клава",
+                    "name": "Клавиатура",
                     "code": "Gk",
                     "shape": "hex",
                     "color_primary": "#38BDF8",
@@ -604,3 +614,168 @@ def test_validate_llm_element_anti_gluing_and_crunch_bias(
     )
     assert model_ok is not None
     assert reason_ok is None
+
+
+def test_judge_request_backwards_compatibility_and_validation() -> None:
+    legacy_payload = {
+        "order_id": "ord_legacy",
+        "order_text": "Добыть свет без розетки",
+        "element": {"name": "Фонарь"},
+    }
+    legacy_req = JudgeRequest.model_validate(legacy_payload)
+    assert legacy_req.attempt_number is None
+    assert legacy_req.recent_verdicts == []
+    assert legacy_req.is_raw_starter is None
+    assert legacy_req.is_duplicate is None
+    assert legacy_req.mood_seed is None
+
+    v6_req = JudgeRequest.model_validate(
+        {
+            **legacy_payload,
+            "attempt_number": 3,
+            "recent_verdicts": ["  Первый вердикт  ", "", "Второй вердикт"],
+            "is_raw_starter": True,
+            "is_duplicate": False,
+            "mood_seed": 42,
+        }
+    )
+    assert v6_req.attempt_number == 3
+    assert v6_req.recent_verdicts == ["Первый вердикт", "Второй вердикт"]
+    assert v6_req.is_raw_starter is True
+    assert v6_req.is_duplicate is False
+    assert v6_req.mood_seed == 42
+
+    null_recent_req = JudgeRequest.model_validate({**legacy_payload, "recent_verdicts": None})
+    assert null_recent_req.recent_verdicts == []
+
+    with pytest.raises(ValidationError):
+        JudgeRequest.model_validate({**legacy_payload, "attempt_number": 0})
+    with pytest.raises(ValidationError):
+        JudgeRequest.model_validate({**legacy_payload, "attempt_number": 21})
+    with pytest.raises(ValidationError):
+        JudgeRequest.model_validate(
+            {**legacy_payload, "recent_verdicts": ["1", "2", "3", "4", "5", "6"]}
+        )
+
+
+def test_judge_persona_rotation_and_prompt_context() -> None:
+    assert len(JUDGE_PERSONAS) == 6
+    assert len({p.id for p in JUDGE_PERSONAS}) == 6
+
+    p1 = select_judge_persona("ord_space", "Плазма", attempt_number=1, mood_seed=7)
+    p2 = select_judge_persona("ord_space", "  плазма ", attempt_number=1, mood_seed=7)
+    assert p1 == p2
+
+    # Varying mood_seed 0..5 or attempt_number 1..6 visits all 6 personas deterministically.
+    by_seed = {
+        select_judge_persona("ord_space", "Плазма", attempt_number=1, mood_seed=s).id
+        for s in range(6)
+    }
+    by_attempt = {
+        select_judge_persona("ord_space", "Плазма", attempt_number=a, mood_seed=3).id
+        for a in range(1, 7)
+    }
+    assert len(by_seed) == 6
+    assert len(by_attempt) == 6
+
+    prompt = build_judge_user_prompt(
+        order_id="ord_space",
+        order_text="Утеплить шлюз на орбите",
+        element_name="Вода",
+        behavior="neutral",
+        flavor="Мокрая классика.",
+        condition="gentle",
+        attempt_number=3,
+        recent_verdicts=["Прошлая шутка номер один"],
+        is_raw_starter=True,
+        is_duplicate=True,
+        mood_seed=2,
+    )
+    expected_persona = select_judge_persona("ord_space", "Вода", attempt_number=3, mood_seed=2)
+    assert expected_persona.title in prompt
+    assert "Попытка по заказу: 3" in prompt
+    assert "сырой стартовый элемент" in prompt.lower()
+    assert "дубликат" in prompt.lower()
+    assert "НЕ повторяй формулировки из прошлых вердиктов" in prompt
+    assert "Прошлая шутка номер один" in prompt
+
+
+def test_judge_endpoint_wires_context_to_llm_and_fallback(
+    make_settings: Callable[..., Settings],
+    make_test_client: Callable[..., TestClient],
+) -> None:
+    calls: list[dict[str, Any]] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        calls.append(json.loads(req.content.decode("utf-8")))
+        return _openrouter_ok(
+            {
+                "score": 15,
+                "verdict": "Оно же сырое с полки, свари хоть пар для приличия!",
+                "reaction_tag": "disaster",
+            },
+            total_tokens=90,
+        )
+
+    settings = make_settings(rate_limit_per_min=1)
+    with make_test_client(settings, handler=handler) as client:
+        headers = {"X-Client-Id": "judge-v6-ctx"}
+        body_1 = {
+            "order_id": "ord_kitchen_01",
+            "order_text": "Нужен идеальный завтрак космонавта",
+            "element": {"id": "water", "name": "Вода", "behavior": "neutral", "flavor": "Обычная вода."},
+            "condition": "gentle",
+            "lang": "ru",
+            "attempt_number": 2,
+            "recent_verdicts": ["Вердикт из прошлого раунда"],
+            "is_raw_starter": True,
+            "is_duplicate": False,
+            "mood_seed": 4,
+        }
+        r1 = client.post("/api/v1/judge", headers=headers, json=body_1)
+        assert r1.status_code == 200
+        d1 = r1.json()
+        assert d1["source"] == "llm"
+        assert d1["score"] == 15
+
+        user_msg = calls[0]["messages"][1]["content"]
+        expected_persona = select_judge_persona("ord_kitchen_01", "Вода", attempt_number=2, mood_seed=4)
+        assert expected_persona.title in user_msg
+        assert "Попытка по заказу: 2" in user_msg
+        assert "сырой стартовый элемент" in user_msg.lower()
+        assert "НЕ повторяй формулировки из прошлых вердиктов" in user_msg
+        assert "Вердикт из прошлого раунда" in user_msg
+
+        # 2nd request exhausts rate limit -> hits fallback with full V6 context
+        body_2 = {
+            **body_1,
+            "attempt_number": 3,
+            "is_duplicate": True,
+            "recent_verdicts": [d1["verdict"], "Вердикт из прошлого раунда"],
+        }
+        r2 = client.post("/api/v1/judge", headers=headers, json=body_2)
+        assert r2.status_code == 200
+        d2 = r2.json()
+        assert d2["source"] == "server_fallback"
+        assert d2["score"] <= 25
+        assert d2["reaction_tag"] == "disaster"
+        assert d2["verdict"] not in body_2["recent_verdicts"]
+
+
+def test_scan_prompt_enforces_base_nouns_and_flavor_humor() -> None:
+    for expected in (
+        "одеяло",
+        "Ткань",
+        "ноутбук",
+        "Ноутбук",
+        "кружка",
+        "Кружка",
+        "растение",
+        "Растение",
+        "Бумага",
+        "Металл",
+        "element.name",
+        "element.flavor",
+    ):
+        assert expected in _SCAN_SYSTEM_PROMPT
+    assert "<= 64" in _SCAN_SYSTEM_PROMPT

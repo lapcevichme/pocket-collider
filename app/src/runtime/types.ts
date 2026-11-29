@@ -64,6 +64,7 @@ export interface ColliderBody {
   lastSparkMs: number
   sparkBoostedUntilMs: number
   sparkSourceElementId: string | null
+  lastBounceBoostAtMs: number
 }
 
 export interface MotionCalibration {

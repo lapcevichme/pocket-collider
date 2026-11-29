@@ -272,6 +272,35 @@ describe('createLeCodesTransport', () => {
     const elapsedTimeout = Date.now() - startTimeout
     assert.equal(timeoutRes, null)
     assert.ok(elapsedTimeout < 500, `Expected fast judge timeout, took ${elapsedTimeout}ms`)
+
+    // Context forwarding & defensive clamping (attempt_number 1..20, recent_verdicts max 5)
+    let capturedJudgeBody = ''
+    globalThis.fetch = (async (_url: string, init?: Record<string, unknown>) => {
+      capturedJudgeBody = String(init?.body ?? '')
+      return {
+        status: 200,
+        json: () => judgePayload,
+        text: () => JSON.stringify(judgePayload),
+      }
+    }) as unknown as typeof fetch
+
+    await transport.judgeOrder?.({
+      order_id: 'ord_03_cheat_scanner',
+      order_text: 'Что на столе?',
+      element: el,
+      lang: 'ru',
+      attempt_number: 99,
+      recent_verdicts: ['v1', 'v2', 'v3', 'v4', 'v5', 'v6'],
+      is_raw_starter: false,
+      is_duplicate: true,
+      mood_seed: 7,
+    })
+    const parsedJudgeBody = JSON.parse(capturedJudgeBody) as Record<string, unknown>
+    assert.equal(parsedJudgeBody.attempt_number, 20)
+    assert.deepEqual(parsedJudgeBody.recent_verdicts, ['v2', 'v3', 'v4', 'v5', 'v6'])
+    assert.equal(parsedJudgeBody.is_raw_starter, false)
+    assert.equal(parsedJudgeBody.is_duplicate, true)
+    assert.equal(parsedJudgeBody.mood_seed, 7)
   })
 
   it('scanPhoto uploads FormData with "file" field to POST /scan, preserves detected_object, handles missing FormData, 404, and timeout', async () => {

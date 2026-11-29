@@ -113,6 +113,14 @@ export const REACTOR_FEED = {
   MODE_COMBO_WINDOW_MS: 12000,
 } as const
 
+export const JUDGE_PATIENCE = {
+  MAX_LAMPS: 3,
+  STRIKE_PENALTY_DELTA: 5,
+  THIRD_STRIKE_PENALTY_DELTA: 10,
+  MAX_RECENT_VERDICTS: 5,
+  MAX_RECENT_ORDERS: 10,
+} as const
+
 // Reference asset paths relative to app/ root (Section 6 of docs/CONTRACTS.md).
 // Note: LeCodes asset() macro resolves static string literals at bundle time,
 // so runtime code must pass literal strings directly to asset('./assets/...').

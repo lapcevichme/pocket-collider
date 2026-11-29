@@ -1,7 +1,8 @@
 // Pure TypeScript progression engine for Pocket Collider.
 // Zero external npm imports, zero LeCodes SDK globals, no localization APIs, no top-level await.
 
-import { RESONANCE_RULES } from './constants'
+import { JUDGE_PATIENCE, RESONANCE_RULES } from './constants'
+import { QUANTUM_ORDERS, getOrderById, getPenaltyScenarioById, pickNextOrder } from './orders'
 import type {
   CollapseResult,
   Condition,
@@ -11,6 +12,11 @@ import type {
   ElementShape,
   JudgeApiResponse,
   MutatorId,
+  OnboardingProgress,
+  OnboardingStepId,
+  OrderPenaltyResult,
+  PenaltyScenarioDef,
+  PenaltyScenarioId,
   PhysicsEvent,
   ProgressionSnapshot,
   ProgressionUpdate,
@@ -25,7 +31,15 @@ export interface ProgressionEngine {
   getState(): ProgressionSnapshot
   recordDiscovery(result: SynthesisResult, a: ElementDef, b: ElementDef): ProgressionUpdate
   recordPhysicsEvent(event: PhysicsEvent, nowMs?: number): ProgressionUpdate
+  completeOnboardingStep(step: OnboardingStepId): ProgressionSnapshot
   recordOrderSubmission(orderId: string, judgeResult: JudgeApiResponse): ProgressionUpdate
+  applyOrderAttempt(
+    orderId: string,
+    element: ElementDef,
+    judgeResult: JudgeApiResponse,
+    starterIds?: ReadonlyArray<string>,
+  ): OrderPenaltyResult
+  completePenaltyScenario(): ProgressionSnapshot
   skipCurrentOrder(): ProgressionSnapshot
   setActiveMutator(mutatorId: MutatorId | null): ProgressionSnapshot
   unlockElement(element: ElementDef): ProgressionUpdate
@@ -36,10 +50,17 @@ export interface ProgressionEngine {
   serialize(): string
 }
 
-const SNAPSHOT_VERSION = 3
+const SNAPSHOT_VERSION = 6
 const QUEST_EVENT_COOLDOWN_MS = 5000
 
 const QUEST_IDS: ReadonlyArray<QuestDef['id']> = ['q1', 'q2', 'q3', 'q4']
+
+const VALID_ONBOARDING_STEPS: ReadonlySet<OnboardingStepId> = new Set([
+  'gentle',
+  'impact',
+  'centrifuge',
+  'shake',
+])
 
 const VALID_MUTATOR_IDS: ReadonlySet<MutatorId> = new Set([
   'antigravity',
@@ -176,6 +197,15 @@ function cloneArtifact(artifact: SuperArtifactDef): SuperArtifactDef {
   }
 }
 
+function cloneOnboarding(onboarding: OnboardingProgress): OnboardingProgress {
+  return {
+    gentle: onboarding.gentle,
+    impact: onboarding.impact,
+    centrifuge: onboarding.centrifuge,
+    shake: onboarding.shake,
+  }
+}
+
 function cloneSnapshot(state: ProgressionSnapshot): ProgressionSnapshot {
   const discoveredElements: Record<string, ElementDef> = {}
   const keys = Object.keys(state.discoveredElements)
@@ -211,8 +241,16 @@ function cloneSnapshot(state: ProgressionSnapshot): ProgressionSnapshot {
     activeMutatorId: state.activeMutatorId,
     completedOrderIds: state.completedOrderIds.slice(),
     currentOrderIndex: state.currentOrderIndex,
+    currentOrderId: state.currentOrderId,
+    recentOrderIds: state.recentOrderIds.slice(),
+    orderPatience: state.orderPatience,
+    orderSubmittedIds: state.orderSubmittedIds.slice(),
+    activePenaltyId: state.activePenaltyId,
+    penaltyCount: state.penaltyCount,
+    recentJudgeVerdicts: state.recentJudgeVerdicts.slice(),
     bestJudgeScore: state.bestJudgeScore,
     collapseCycle: state.collapseCycle,
+    onboarding: cloneOnboarding(state.onboarding),
   }
 }
 
@@ -305,8 +343,21 @@ function createInitialSnapshot(seed: SeedGraphData): ProgressionSnapshot {
     activeMutatorId: null,
     completedOrderIds: [],
     currentOrderIndex: 0,
+    currentOrderId: QUANTUM_ORDERS[0].id,
+    recentOrderIds: [],
+    orderPatience: JUDGE_PATIENCE.MAX_LAMPS,
+    orderSubmittedIds: [],
+    activePenaltyId: null,
+    penaltyCount: 0,
+    recentJudgeVerdicts: [],
     bestJudgeScore: 0,
     collapseCycle: 1,
+    onboarding: {
+      gentle: false,
+      impact: false,
+      centrifuge: false,
+      shake: false,
+    },
   }
 }
 
@@ -482,6 +533,99 @@ function hydrateSnapshot(seed: SeedGraphData, savedJson?: string | null): Progre
     base.collapseCycle = Math.floor(parsed.collapseCycle)
   }
 
+  // Hydrate V6 onboarding 4/4 (backwards-compatible with older v3/v5 saves).
+  if (isPlainObject(parsed.onboarding)) {
+    base.onboarding = {
+      gentle: parsed.onboarding.gentle === true,
+      impact: parsed.onboarding.impact === true,
+      centrifuge: parsed.onboarding.centrifuge === true,
+      shake: parsed.onboarding.shake === true,
+    }
+  } else if (base.completedOrderIds.length > 0 || base.collapsedOnce) {
+    base.onboarding = {
+      gentle: true,
+      impact: true,
+      centrifuge: true,
+      shake: true,
+    }
+  }
+
+  // Hydrate V6 order rotation & patience/penalty state.
+  if (Array.isArray(parsed.recentOrderIds)) {
+    const recent: string[] = []
+    for (let i = 0; i < parsed.recentOrderIds.length; i += 1) {
+      const oid = parsed.recentOrderIds[i]
+      if (typeof oid === 'string' && oid.length > 0) {
+        recent.push(oid)
+      }
+    }
+    base.recentOrderIds = recent.slice(-JUDGE_PATIENCE.MAX_RECENT_ORDERS)
+  } else if (base.completedOrderIds.length > 0) {
+    base.recentOrderIds = base.completedOrderIds.slice(-JUDGE_PATIENCE.MAX_RECENT_ORDERS)
+  }
+
+  if (typeof parsed.currentOrderId === 'string' && getOrderById(parsed.currentOrderId) !== null) {
+    base.currentOrderId = parsed.currentOrderId
+  } else {
+    base.currentOrderId = pickNextOrder(
+      base.currentOrderIndex,
+      base.recentOrderIds,
+      base.collapseCycle,
+    ).id
+  }
+
+  if (typeof parsed.orderPatience === 'number' && Number.isFinite(parsed.orderPatience)) {
+    const roundedPatience = Math.round(parsed.orderPatience)
+    base.orderPatience =
+      roundedPatience < 0
+        ? 0
+        : roundedPatience > JUDGE_PATIENCE.MAX_LAMPS
+          ? JUDGE_PATIENCE.MAX_LAMPS
+          : roundedPatience
+  }
+
+  if (Array.isArray(parsed.orderSubmittedIds)) {
+    const seenSub = new Set<string>()
+    for (let i = 0; i < parsed.orderSubmittedIds.length; i += 1) {
+      const sid = parsed.orderSubmittedIds[i]
+      if (typeof sid === 'string' && sid.length > 0 && !seenSub.has(sid)) {
+        seenSub.add(sid)
+        base.orderSubmittedIds.push(sid)
+      }
+    }
+  }
+
+  if (
+    parsed.activePenaltyId === 'idiot_sandwich' ||
+    parsed.activePenaltyId === 'flask_duty_clown'
+  ) {
+    base.activePenaltyId = parsed.activePenaltyId
+  }
+
+  // Guard against corrupt save where patience is 0 without an active penalty mini-scene.
+  if (base.orderPatience === 0 && base.activePenaltyId === null) {
+    base.orderPatience = JUDGE_PATIENCE.MAX_LAMPS
+  }
+
+  if (
+    typeof parsed.penaltyCount === 'number' &&
+    Number.isFinite(parsed.penaltyCount) &&
+    parsed.penaltyCount >= 0
+  ) {
+    base.penaltyCount = Math.floor(parsed.penaltyCount)
+  }
+
+  if (Array.isArray(parsed.recentJudgeVerdicts)) {
+    const verdicts: string[] = []
+    for (let i = 0; i < parsed.recentJudgeVerdicts.length; i += 1) {
+      const v = parsed.recentJudgeVerdicts[i]
+      if (typeof v === 'string' && v.trim().length > 0) {
+        verdicts.push(v.trim())
+      }
+    }
+    base.recentJudgeVerdicts = verdicts.slice(-JUDGE_PATIENCE.MAX_RECENT_VERDICTS)
+  }
+
   return base
 }
 
@@ -632,6 +776,66 @@ export function createProgressionEngine(config: {
     return cloneSnapshot(state)
   }
 
+  function pushRecentOrder(orderId: string): void {
+    if (typeof orderId !== 'string' || orderId.length === 0) {
+      return
+    }
+    if (state.recentOrderIds[state.recentOrderIds.length - 1] !== orderId) {
+      state.recentOrderIds.push(orderId)
+      if (state.recentOrderIds.length > JUDGE_PATIENCE.MAX_RECENT_ORDERS) {
+        state.recentOrderIds = state.recentOrderIds.slice(-JUDGE_PATIENCE.MAX_RECENT_ORDERS)
+      }
+    }
+  }
+
+  function pushRecentVerdict(verdict: string): void {
+    if (typeof verdict !== 'string') {
+      return
+    }
+    const clean = verdict.trim()
+    if (clean.length === 0) {
+      return
+    }
+    state.recentJudgeVerdicts.push(clean)
+    if (state.recentJudgeVerdicts.length > JUDGE_PATIENCE.MAX_RECENT_VERDICTS) {
+      state.recentJudgeVerdicts = state.recentJudgeVerdicts.slice(-JUDGE_PATIENCE.MAX_RECENT_VERDICTS)
+    }
+  }
+
+  function advanceOrder(completedOrderId?: string): void {
+    const previousOrderId = state.currentOrderId
+    if (typeof completedOrderId === 'string' && completedOrderId.length > 0) {
+      if (state.completedOrderIds.indexOf(completedOrderId) === -1) {
+        state.completedOrderIds.push(completedOrderId)
+      }
+      if (previousOrderId && previousOrderId !== completedOrderId) {
+        pushRecentOrder(previousOrderId)
+      }
+      pushRecentOrder(completedOrderId)
+    } else if (previousOrderId) {
+      pushRecentOrder(previousOrderId)
+    }
+
+    state.currentOrderIndex += 1
+    state.currentOrderId = pickNextOrder(
+      state.currentOrderIndex,
+      state.recentOrderIds,
+      state.collapseCycle,
+    ).id
+    state.orderPatience = JUDGE_PATIENCE.MAX_LAMPS
+    state.orderSubmittedIds = []
+  }
+
+  function updateBestJudgeScore(score: number): void {
+    if (typeof score === 'number' && Number.isFinite(score)) {
+      const roundedScore = Math.round(score)
+      const clampedScore = roundedScore < 0 ? 0 : roundedScore > 100 ? 100 : roundedScore
+      if (clampedScore > state.bestJudgeScore) {
+        state.bestJudgeScore = clampedScore
+      }
+    }
+  }
+
   function recordDiscovery(
     result: SynthesisResult,
     a: ElementDef,
@@ -643,6 +847,14 @@ export function createProgressionEngine(config: {
     if (isNewElement) {
       state.discoveredElements[resultId] = cloneElement(result.element)
       state.discoveredOrder.push(resultId)
+    }
+
+    if (result.condition === 'gentle') {
+      state.onboarding.gentle = true
+    } else if (result.condition === 'impact') {
+      state.onboarding.impact = true
+    } else if (result.condition === 'centrifuge') {
+      state.onboarding.centrifuge = true
     }
 
     const fKey = makeFormulaKey(a.id, b.id, result.condition, resultId)
@@ -695,6 +907,12 @@ export function createProgressionEngine(config: {
       }
     }
 
+    if (event.type === 'centrifuge_merged') {
+      state.onboarding.centrifuge = true
+    } else if (event.type === 'overheat_shake') {
+      state.onboarding.shake = true
+    }
+
     let completedQuest: QuestDef | null = null
     if (rule.questId !== null) {
       for (let i = 0; i < state.quests.length; i += 1) {
@@ -725,6 +943,13 @@ export function createProgressionEngine(config: {
       completedQuest,
       readyForCollapse: computeReadyForCollapse(state),
     }
+  }
+
+  function completeOnboardingStep(step: OnboardingStepId): ProgressionSnapshot {
+    if (VALID_ONBOARDING_STEPS.has(step)) {
+      state.onboarding[step] = true
+    }
+    return cloneSnapshot(state)
   }
 
   function triggerCollapse(activeElements: ElementDef[]): CollapseResult {
@@ -770,20 +995,8 @@ export function createProgressionEngine(config: {
     orderId: string,
     judgeResult: JudgeApiResponse,
   ): ProgressionUpdate {
-    if (typeof orderId === 'string' && orderId.length > 0) {
-      if (state.completedOrderIds.indexOf(orderId) === -1) {
-        state.completedOrderIds.push(orderId)
-      }
-    }
-    state.currentOrderIndex += 1
-
-    if (typeof judgeResult.score === 'number' && Number.isFinite(judgeResult.score)) {
-      const roundedScore = Math.round(judgeResult.score)
-      const clampedScore = roundedScore < 0 ? 0 : roundedScore > 100 ? 100 : roundedScore
-      if (clampedScore > state.bestJudgeScore) {
-        state.bestJudgeScore = clampedScore
-      }
-    }
+    updateBestJudgeScore(judgeResult.score)
+    pushRecentVerdict(judgeResult.verdict)
 
     const rawBonus =
       typeof judgeResult.resonance_bonus === 'number' &&
@@ -796,6 +1009,8 @@ export function createProgressionEngine(config: {
     state.resonance = clampResonance(prevResonance + rawBonus)
     const resonanceDelta = state.resonance - prevResonance
 
+    advanceOrder(orderId)
+
     return {
       snapshot: cloneSnapshot(state),
       isNewElement: false,
@@ -805,8 +1020,106 @@ export function createProgressionEngine(config: {
     }
   }
 
+  function applyOrderAttempt(
+    orderId: string,
+    element: ElementDef,
+    judgeResult: JudgeApiResponse,
+    starterIds?: ReadonlyArray<string>,
+  ): OrderPenaltyResult {
+    const effectiveStarters =
+      starterIds && starterIds.length > 0
+        ? starterIds
+        : Array.isArray(config.seed.starters)
+          ? config.seed.starters
+          : []
+
+    const isRawStarter = effectiveStarters.indexOf(element.id) !== -1
+    const isDuplicate = state.orderSubmittedIds.indexOf(element.id) !== -1
+    const isStrike = isRawStarter || isDuplicate
+
+    pushRecentVerdict(judgeResult.verdict)
+
+    if (isStrike) {
+      if (state.orderSubmittedIds.indexOf(element.id) === -1) {
+        state.orderSubmittedIds.push(element.id)
+      }
+      state.orderPatience = Math.max(0, state.orderPatience - 1)
+      const isThirdStrike = state.orderPatience === 0
+      const penaltyPercent: 5 | 10 = isThirdStrike
+        ? JUDGE_PATIENCE.THIRD_STRIKE_PENALTY_DELTA
+        : JUDGE_PATIENCE.STRIKE_PENALTY_DELTA
+
+      const prevResonance = state.resonance
+      state.resonance = clampResonance(prevResonance - penaltyPercent)
+      const resonanceDelta = state.resonance - prevResonance
+
+      let triggeredPenalty: PenaltyScenarioDef | null = null
+      if (isThirdStrike) {
+        if (state.activePenaltyId === null) {
+          const scenarioId: PenaltyScenarioId =
+            state.penaltyCount % 2 === 0 ? 'idiot_sandwich' : 'flask_duty_clown'
+          state.activePenaltyId = scenarioId
+          state.penaltyCount += 1
+          triggeredPenalty = getPenaltyScenarioById(scenarioId)
+        } else {
+          triggeredPenalty = getPenaltyScenarioById(state.activePenaltyId)
+        }
+      }
+
+      return {
+        snapshot: cloneSnapshot(state),
+        accepted: false,
+        isStrike: true,
+        isRawStarter,
+        isDuplicate,
+        patienceRemaining: state.orderPatience,
+        resonanceDelta,
+        penaltyPercent,
+        triggeredPenalty,
+        orderAdvanced: false,
+        readyForCollapse: computeReadyForCollapse(state),
+      }
+    }
+
+    updateBestJudgeScore(judgeResult.score)
+
+    const rawBonus =
+      typeof judgeResult.resonance_bonus === 'number' &&
+      Number.isFinite(judgeResult.resonance_bonus) &&
+      judgeResult.resonance_bonus > 0
+        ? Math.round(judgeResult.resonance_bonus)
+        : 0
+
+    const prevResonance = state.resonance
+    state.resonance = clampResonance(prevResonance + rawBonus)
+    const resonanceDelta = state.resonance - prevResonance
+
+    advanceOrder(orderId)
+
+    return {
+      snapshot: cloneSnapshot(state),
+      accepted: true,
+      isStrike: false,
+      isRawStarter: false,
+      isDuplicate: false,
+      patienceRemaining: state.orderPatience,
+      resonanceDelta,
+      penaltyPercent: 0,
+      triggeredPenalty: null,
+      orderAdvanced: true,
+      readyForCollapse: computeReadyForCollapse(state),
+    }
+  }
+
+  function completePenaltyScenario(): ProgressionSnapshot {
+    state.activePenaltyId = null
+    state.orderPatience = JUDGE_PATIENCE.MAX_LAMPS
+    state.orderSubmittedIds = []
+    return cloneSnapshot(state)
+  }
+
   function skipCurrentOrder(): ProgressionSnapshot {
-    state.currentOrderIndex += 1
+    advanceOrder(undefined)
     return cloneSnapshot(state)
   }
 
@@ -895,7 +1208,10 @@ export function createProgressionEngine(config: {
     getState,
     recordDiscovery,
     recordPhysicsEvent,
+    completeOnboardingStep,
     recordOrderSubmission,
+    applyOrderAttempt,
+    completePenaltyScenario,
     skipCurrentOrder,
     setActiveMutator,
     unlockElement,

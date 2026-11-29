@@ -2,6 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { RESONANCE_RULES } from '../../app/src/domain/constants.ts'
 import { generateLocalFallback } from '../../app/src/domain/fallback.ts'
+import { QUANTUM_ORDERS } from '../../app/src/domain/orders.ts'
 import { createProgressionEngine } from '../../app/src/domain/progression.ts'
 import type { SynthesisResult } from '../../app/src/domain/types.ts'
 import { loadSeedGraph, makeElement } from './_helpers.ts'
@@ -12,7 +13,7 @@ describe('ProgressionEngine', () => {
   const starterIdSet = new Set(seed.starters)
   const nonStarters = Object.values(seed.elements).filter((el) => !starterIdSet.has(el.id))
 
-  it('initializes with 4 starters, 4 incomplete quests, 0 resonance, and V3 defaults', () => {
+  it('initializes with 4 starters, 4 incomplete quests, 0 resonance, V3 defaults, and V6 onboarding/patience fields', () => {
     const engine = createProgressionEngine({ seed })
     const state = engine.getState()
 
@@ -27,8 +28,21 @@ describe('ProgressionEngine', () => {
     assert.equal(state.activeMutatorId, null)
     assert.deepEqual(state.completedOrderIds, [])
     assert.equal(state.currentOrderIndex, 0)
+    assert.equal(state.currentOrderId, QUANTUM_ORDERS[0].id)
+    assert.deepEqual(state.recentOrderIds, [])
+    assert.equal(state.orderPatience, 3)
+    assert.deepEqual(state.orderSubmittedIds, [])
+    assert.equal(state.activePenaltyId, null)
+    assert.equal(state.penaltyCount, 0)
+    assert.deepEqual(state.recentJudgeVerdicts, [])
     assert.equal(state.bestJudgeScore, 0)
     assert.equal(state.collapseCycle, 1)
+    assert.deepEqual(state.onboarding, {
+      gentle: false,
+      impact: false,
+      centrifuge: false,
+      shake: false,
+    })
   })
 
   it('completes all 4 quests and reaches 100% smoothly with 5-6 discoveries', () => {
@@ -395,5 +409,318 @@ describe('ProgressionEngine', () => {
     const streak4 = engine.recordPhysicsEvent({ type: 'mode_combo', streak: 4 }, 4100)
     assert.equal(streak4.resonanceDelta, RESONANCE_RULES.MODE_COMBO_STREAK3_DELTA)
     assert.equal(streak4.snapshot.resonance, 13)
+  })
+
+  it('tracks onboarding 4/4 automatically and hydrates safely from legacy v3 saves', () => {
+    const engine = createProgressionEngine({ seed })
+    const s0 = engine.getState()
+    assert.deepEqual(s0.onboarding, {
+      gentle: false,
+      impact: false,
+      centrifuge: false,
+      shake: false,
+    })
+
+    engine.recordDiscovery(
+      {
+        key: 'earth+water:gentle',
+        element: nonStarters[0],
+        condition: 'gentle',
+        is_first_discovery: false,
+        cached: true,
+        source: 'seed',
+      },
+      starterEls[0],
+      starterEls[1],
+    )
+    assert.equal(engine.getState().onboarding.gentle, true)
+    assert.equal(engine.getState().onboarding.impact, false)
+
+    engine.recordDiscovery(
+      {
+        key: 'air+fire:impact',
+        element: nonStarters[1],
+        condition: 'impact',
+        is_first_discovery: false,
+        cached: true,
+        source: 'seed',
+      },
+      starterEls[1],
+      starterEls[2],
+    )
+    assert.equal(engine.getState().onboarding.impact, true)
+
+    engine.recordPhysicsEvent(
+      {
+        type: 'centrifuge_merged',
+        aId: starterEls[0].id,
+        bId: starterEls[1].id,
+        resultElementId: nonStarters[2].id,
+      },
+      1000,
+    )
+    assert.equal(engine.getState().onboarding.centrifuge, true)
+
+    // Shake on cooldown still marks onboarding.shake
+    engine.recordPhysicsEvent({ type: 'overheat_shake' }, 1500)
+    assert.equal(engine.getState().onboarding.shake, true)
+
+    const engine2 = createProgressionEngine({ seed })
+    const afterManual = engine2.completeOnboardingStep('shake')
+    assert.equal(afterManual.onboarding.shake, true)
+    assert.equal(afterManual.onboarding.gentle, false)
+
+    // Legacy v3 save with completedOrderIds -> all 4 onboarding flags true
+    const legacyWithOrder = createProgressionEngine({
+      seed,
+      savedJson: JSON.stringify({
+        version: 3,
+        completedOrderIds: ['ord_01_monday'],
+        currentOrderIndex: 1,
+        collapsedOnce: false,
+      }),
+    })
+    assert.deepEqual(legacyWithOrder.getState().onboarding, {
+      gentle: true,
+      impact: true,
+      centrifuge: true,
+      shake: true,
+    })
+    assert.equal(legacyWithOrder.getState().currentOrderId, QUANTUM_ORDERS[1].id)
+
+    // Legacy v3 save with collapsedOnce -> all 4 onboarding flags true
+    const legacyCollapsed = createProgressionEngine({
+      seed,
+      savedJson: JSON.stringify({
+        version: 3,
+        completedOrderIds: [],
+        collapsedOnce: true,
+      }),
+    })
+    assert.deepEqual(legacyCollapsed.getState().onboarding, {
+      gentle: true,
+      impact: true,
+      centrifuge: true,
+      shake: true,
+    })
+
+    // Legacy v3 save with no orders & no collapse -> all 4 false
+    const legacyFresh = createProgressionEngine({
+      seed,
+      savedJson: JSON.stringify({
+        version: 3,
+        resonance: 12,
+        completedOrderIds: [],
+        collapsedOnce: false,
+      }),
+    })
+    assert.deepEqual(legacyFresh.getState().onboarding, {
+      gentle: false,
+      impact: false,
+      centrifuge: false,
+      shake: false,
+    })
+  })
+
+  it('enforces 3-lamp Judge patience, -5%/-10% penalties, alternating Idiot Sandwich/Clown scenarios, and non-repeating order rotation', () => {
+    const engine = createProgressionEngine({ seed })
+    const crafted = makeElement({ id: 'mud', name: 'Грязь', code: 'Md', behavior: 'time_slow' })
+
+    // Seed resonance to 40 using valid submission first, then test 3 strikes on next order
+    const initOrderId = engine.getState().currentOrderId
+    assert.equal(initOrderId, QUANTUM_ORDERS[0].id)
+
+    const valid1 = engine.applyOrderAttempt(initOrderId, crafted, {
+      score: 90,
+      verdict: 'Отлично!',
+      reaction_tag: 'genius',
+      resonance_bonus: 26,
+      source: 'local_offline',
+    })
+    assert.equal(valid1.accepted, true)
+    assert.equal(valid1.isStrike, false)
+    assert.equal(valid1.orderAdvanced, true)
+    assert.equal(valid1.patienceRemaining, 3)
+    assert.equal(valid1.resonanceDelta, 26)
+    assert.equal(valid1.penaltyPercent, 0)
+    assert.equal(valid1.triggeredPenalty, null)
+    assert.equal(valid1.snapshot.currentOrderIndex, 1)
+    assert.equal(valid1.snapshot.currentOrderId, QUANTUM_ORDERS[1].id)
+    assert.deepEqual(valid1.snapshot.recentJudgeVerdicts, ['Отлично!'])
+
+    // 3 raw starter strikes on Order #2 -> patience 3 -> 2 (-5%) -> 1 (-5%) -> 0 (-10%, idiot_sandwich)
+    const order2Id = valid1.snapshot.currentOrderId
+    const strike1 = engine.applyOrderAttempt(order2Id, starterEls[0], {
+      score: 22,
+      verdict: 'Сырой стартер #1',
+      reaction_tag: 'fail',
+      resonance_bonus: 12,
+      source: 'local_offline',
+    })
+    assert.equal(strike1.accepted, false)
+    assert.equal(strike1.isStrike, true)
+    assert.equal(strike1.isRawStarter, true)
+    assert.equal(strike1.orderAdvanced, false)
+    assert.equal(strike1.patienceRemaining, 2)
+    assert.equal(strike1.resonanceDelta, -5)
+    assert.equal(strike1.penaltyPercent, 5)
+    assert.equal(strike1.triggeredPenalty, null)
+    assert.equal(strike1.snapshot.resonance, 21)
+    assert.equal(strike1.snapshot.currentOrderId, order2Id)
+
+    const strike2 = engine.applyOrderAttempt(order2Id, starterEls[1], {
+      score: 24,
+      verdict: 'Сырой стартер #2',
+      reaction_tag: 'fail',
+      resonance_bonus: 12,
+      source: 'local_offline',
+    })
+    assert.equal(strike2.patienceRemaining, 1)
+    assert.equal(strike2.resonanceDelta, -5)
+    assert.equal(strike2.penaltyPercent, 5)
+    assert.equal(strike2.triggeredPenalty, null)
+    assert.equal(strike2.snapshot.resonance, 16)
+
+    const strike3 = engine.applyOrderAttempt(order2Id, starterEls[2], {
+      score: 20,
+      verdict: 'Сырой стартер #3',
+      reaction_tag: 'fail',
+      resonance_bonus: 12,
+      source: 'local_offline',
+    })
+    assert.equal(strike3.patienceRemaining, 0)
+    assert.equal(strike3.resonanceDelta, -10)
+    assert.equal(strike3.penaltyPercent, 10)
+    assert.equal(strike3.triggeredPenalty?.id, 'idiot_sandwich')
+    assert.equal(strike3.snapshot.activePenaltyId, 'idiot_sandwich')
+    assert.equal(strike3.snapshot.penaltyCount, 1)
+    assert.equal(strike3.snapshot.resonance, 6)
+
+    const afterPenalty1 = engine.completePenaltyScenario()
+    assert.equal(afterPenalty1.activePenaltyId, null)
+    assert.equal(afterPenalty1.orderPatience, 3)
+    assert.deepEqual(afterPenalty1.orderSubmittedIds, [])
+    assert.equal(afterPenalty1.currentOrderId, order2Id)
+
+    // Verify resonance clamps >= 0 and 2nd penalty alternates to flask_duty_clown
+    engine.applyOrderAttempt(order2Id, starterEls[0], {
+      score: 20,
+      verdict: 'Удар 1',
+      reaction_tag: 'fail',
+      resonance_bonus: 10,
+    })
+    assert.equal(engine.getState().resonance, 1)
+    const clampedStrike = engine.applyOrderAttempt(order2Id, starterEls[1], {
+      score: 20,
+      verdict: 'Удар 2',
+      reaction_tag: 'fail',
+      resonance_bonus: 10,
+    })
+    assert.equal(clampedStrike.snapshot.resonance, 0)
+    assert.equal(clampedStrike.resonanceDelta, -1)
+
+    const clownStrike = engine.applyOrderAttempt(order2Id, starterEls[2], {
+      score: 20,
+      verdict: 'Удар 3',
+      reaction_tag: 'fail',
+      resonance_bonus: 10,
+    })
+    assert.equal(clownStrike.triggeredPenalty?.id, 'flask_duty_clown')
+    assert.equal(clownStrike.snapshot.activePenaltyId, 'flask_duty_clown')
+    assert.equal(clownStrike.snapshot.penaltyCount, 2)
+    assert.equal(clownStrike.snapshot.resonance, 0)
+    engine.completePenaltyScenario()
+
+    // Duplicate detection when orderSubmittedIds already contains element.id
+    const dupEngine = createProgressionEngine({
+      seed,
+      savedJson: JSON.stringify({
+        resonance: 20,
+        orderSubmittedIds: ['mud'],
+        orderPatience: 3,
+      }),
+    })
+    const dupRes = dupEngine.applyOrderAttempt(QUANTUM_ORDERS[0].id, crafted, {
+      score: 18,
+      verdict: 'Дубль!',
+      reaction_tag: 'fail',
+      resonance_bonus: 10,
+    })
+    assert.equal(dupRes.accepted, false)
+    assert.equal(dupRes.isStrike, true)
+    assert.equal(dupRes.isRawStarter, false)
+    assert.equal(dupRes.isDuplicate, true)
+    assert.equal(dupRes.patienceRemaining, 2)
+    assert.equal(dupRes.resonanceDelta, -5)
+
+    // recentJudgeVerdicts capped at 5 & skipCurrentOrder resets patience + rotates without repeat
+    const verEngine = createProgressionEngine({ seed })
+    let lastOrderId = verEngine.getState().currentOrderId
+    for (let i = 1; i <= 8; i += 1) {
+      const res = verEngine.applyOrderAttempt(lastOrderId, crafted, {
+        score: 80,
+        verdict: `Вердикт #${i}`,
+        reaction_tag: 'chaos',
+        resonance_bonus: 6,
+      })
+      assert.notEqual(res.snapshot.currentOrderId, lastOrderId)
+      lastOrderId = res.snapshot.currentOrderId
+    }
+    assert.deepEqual(verEngine.getState().recentJudgeVerdicts, [
+      'Вердикт #4',
+      'Вердикт #5',
+      'Вердикт #6',
+      'Вердикт #7',
+      'Вердикт #8',
+    ])
+
+    // Strike once, then skipCurrentOrder resets patience to 3 & advances non-repeatingly
+    verEngine.applyOrderAttempt(lastOrderId, starterEls[0], {
+      score: 20,
+      verdict: 'Стартер',
+      reaction_tag: 'fail',
+      resonance_bonus: 10,
+    })
+    assert.equal(verEngine.getState().orderPatience, 2)
+    const afterSkip = verEngine.skipCurrentOrder()
+    assert.equal(afterSkip.orderPatience, 3)
+    assert.deepEqual(afterSkip.orderSubmittedIds, [])
+    assert.notEqual(afterSkip.currentOrderId, lastOrderId)
+
+    // Full V6 round-trip serialization preserves onboarding, patience, activePenaltyId, penaltyCount, recentOrderIds, recentJudgeVerdicts
+    const roundTripEngine = createProgressionEngine({ seed })
+    roundTripEngine.completeOnboardingStep('gentle')
+    roundTripEngine.completeOnboardingStep('impact')
+    roundTripEngine.applyOrderAttempt(QUANTUM_ORDERS[0].id, crafted, {
+      score: 90,
+      verdict: 'Супер!',
+      reaction_tag: 'genius',
+      resonance_bonus: 25,
+    })
+    const rtOrder2 = roundTripEngine.getState().currentOrderId
+    roundTripEngine.applyOrderAttempt(rtOrder2, starterEls[0], {
+      score: 20,
+      verdict: 'Роаст 1',
+      reaction_tag: 'fail',
+      resonance_bonus: 10,
+    })
+    roundTripEngine.applyOrderAttempt(rtOrder2, starterEls[1], {
+      score: 20,
+      verdict: 'Роаст 2',
+      reaction_tag: 'fail',
+      resonance_bonus: 10,
+    })
+    roundTripEngine.applyOrderAttempt(rtOrder2, starterEls[2], {
+      score: 20,
+      verdict: 'Роаст 3',
+      reaction_tag: 'fail',
+      resonance_bonus: 10,
+    })
+    const savedV6 = roundTripEngine.serialize()
+    const restoredV6 = createProgressionEngine({ seed, savedJson: savedV6 })
+    assert.deepEqual(restoredV6.getState(), roundTripEngine.getState())
+    assert.equal(restoredV6.getState().activePenaltyId, 'idiot_sandwich')
+    assert.equal(restoredV6.getState().orderPatience, 0)
+    assert.equal(restoredV6.getState().penaltyCount, 1)
   })
 })

@@ -5,6 +5,7 @@ from __future__ import annotations
 import colorsys
 import hashlib
 import re
+from collections.abc import Sequence
 
 from app.models import (
     Condition,
@@ -96,101 +97,166 @@ _KNOWN_HEX_PALETTE: tuple[str, ...] = (
 
 _SCAN_FALLBACK_POOL: tuple[tuple[str, dict[str, object]], ...] = (
     (
-        "кружка кофе",
+        "керамическая кружка",
         {
-            "id": "scan_desk_mug",
-            "name": "Кружка Джуна",
-            "code": "Mk",
+            "id": "scan_mug",
+            "name": "Кружка",
+            "code": "Mg",
             "shape": "core",
             "color_primary": "#D9A036",
             "color_secondary": "#FEF3C7",
             "behavior": "chain_spark",
-            "mass": 1.6,
+            "mass": 1.5,
             "gravity_scale": 0.9,
-            "radius": 24,
-            "flavor": "Три слоя налёта держат весь проект на себе.",
+            "radius": 23,
+            "flavor": "Внутри зародилась цивилизация — зато тёплая.",
         },
     ),
     (
-        "клавиатура",
+        "ноутбук",
         {
-            "id": "scan_mech_keys",
-            "name": "Сломанный Ctrl",
-            "code": "Kc",
+            "id": "scan_laptop",
+            "name": "Ноутбук",
+            "code": "Nb",
             "shape": "hex",
             "color_primary": "#60A5FA",
             "color_secondary": "#DBEAFE",
             "behavior": "unstable",
-            "mass": 1.9,
-            "gravity_scale": 1.0,
+            "mass": 2.3,
+            "gravity_scale": 1.1,
             "radius": 25,
-            "flavor": "Помнит каждую панику в три часа ночи.",
+            "flavor": "Кулер воет как Боинг на взлёте от одной вкладки.",
         },
     ),
     (
-        "офисный кактус",
+        "мягкий плед",
         {
-            "id": "scan_desk_cactus",
-            "name": "Кактус Выживший",
-            "code": "Cx",
+            "id": "scan_fabric",
+            "name": "Ткань",
+            "code": "Tk",
+            "shape": "wave",
+            "color_primary": "#A78BFA",
+            "color_secondary": "#EDE9FE",
+            "behavior": "time_slow",
+            "mass": 0.7,
+            "gravity_scale": 0.35,
+            "radius": 22,
+            "flavor": "Обнимает крепче гравитации и не пускает наружу.",
+        },
+    ),
+    (
+        "бумажный лист",
+        {
+            "id": "scan_paper",
+            "name": "Бумага",
+            "code": "Bm",
+            "shape": "crystal",
+            "color_primary": "#FB7185",
+            "color_secondary": "#FFE4E6",
+            "behavior": "orbit",
+            "mass": 0.45,
+            "gravity_scale": -0.25,
+            "radius": 20,
+            "flavor": "Легче воздуха, пока не прольёшь на неё чай.",
+        },
+    ),
+    (
+        "связка ключей",
+        {
+            "id": "scan_metal",
+            "name": "Металл",
+            "code": "Fe",
+            "shape": "ring",
+            "color_primary": "#94A3B8",
+            "color_secondary": "#E2E8F0",
+            "behavior": "gravity_well",
+            "mass": 2.8,
+            "gravity_scale": 1.25,
+            "radius": 24,
+            "flavor": "Звенит в кармане, будто там филиал кузницы.",
+        },
+    ),
+    (
+        "комнатный кактус",
+        {
+            "id": "scan_plant",
+            "name": "Растение",
+            "code": "Pl",
             "shape": "star",
             "color_primary": "#34D399",
             "color_secondary": "#D1FAE5",
             "behavior": "repel",
-            "mass": 1.4,
-            "gravity_scale": 0.8,
-            "radius": 23,
-            "flavor": "Не поливали с прошлого релиза, но он цветёт.",
+            "mass": 1.1,
+            "gravity_scale": 0.7,
+            "radius": 22,
+            "flavor": "Не поливали три недели — живёт на чистом упрямстве.",
         },
     ),
-    (
-        "зарядный кабель",
-        {
-            "id": "scan_tangled_wire",
-            "name": "Узел Проводов",
-            "code": "Pw",
-            "shape": "wave",
-            "color_primary": "#FACC15",
-            "color_secondary": "#FEF9C3",
-            "behavior": "chain_spark",
-            "mass": 0.9,
-            "gravity_scale": 0.6,
-            "radius": 21,
-            "flavor": "Сам завязался в кармане вопреки термодинамике.",
-        },
+)
+
+_JUDGE_TEMPLATES: dict[JudgeReactionTag, tuple[str, ...]] = {
+    "genius": (
+        "«{name}» — идеальная прожарка! Даже мишленовский реактор прослезился.",
+        "ГОСТ-комиссия в шоке: «{name}» прошёл все пломбы и закрыл заказ!",
+        "Вот это опыт! «{name}» сработал так точно, что учебники аплодируют.",
+        "«{name}» — редкость: даже не хочется сбрасывать это лапой со стола.",
+        "Овации и занавес! «{name}» сыграл главную роль без единой фальши.",
+        "Никто не верил, а «{name}» взял и вытащил заказ. Зал в восторге!",
+        "Заказчик просит добавки: «{name}» решает всё раньше звонка таймера!",
+        "Чистый триумф физики: «{name}» попал в цель с первой искры.",
     ),
-    (
-        "смартфон",
-        {
-            "id": "scan_doomscroll",
-            "name": "Кирпич Скролла",
-            "code": "Ph",
-            "shape": "orb",
-            "color_primary": "#A78BFA",
-            "color_secondary": "#EDE9FE",
-            "behavior": "gravity_well",
-            "mass": 1.5,
-            "gravity_scale": 0.9,
-            "radius": 23,
-            "flavor": "Притягивает внимание сильнее чёрной дыры.",
-        },
+    "chaotic": (
+        "На кухне пахнет озоном, зато «{name}» подан горячим — блеск!",
+        "ГОСТ плачет, но «{name}» как-то решил задачу. Пломбу ставим на глаз.",
+        "Трюк выполнен с «{name}»! Дома повторять строго в каске и перчатках.",
+        "Шерсть дыбом от «{name}», зато не скучно. Ладно, зачту за смелость.",
+        "Декорации рухнули, люстра качается, а «{name}» сорвал аплодисменты!",
+        "«{name}» выглядит как план Б после взрыва плана А — но сработало!",
+        "Громко, искристо, дерзко: «{name}» расшатал колбу и покорил зал.",
+        "Никто не звал фейерверк, но «{name}» так бахнул, что все довольны.",
     ),
-    (
-        "записка со стола",
-        {
-            "id": "scan_sticky_note",
-            "name": "Стикер Паники",
-            "code": "St",
-            "shape": "crystal",
-            "color_primary": "#FB7185",
-            "color_secondary": "#FFE4E6",
-            "behavior": "time_slow",
-            "mass": 0.5,
-            "gravity_scale": -0.2,
-            "radius": 20,
-            "flavor": "Написано «СРОЧНО», но дата стёрлась в прошлом году.",
-        },
+    "disaster": (
+        "Это не синтез, а горелая кастрюля! «{name}» загнал всех в укрытие.",
+        "Акт о ЧП: «{name}» нарушил три закона физики и сорвал пломбу.",
+        "Эксперимент ушёл в кювет: «{name}» доказал, как делать точно не надо.",
+        "Я понюхал «{name}», фыркнул и ушёл в коробку. Полный провал.",
+        "Трагедия в одном акте: «{name}» уронил занавес прямо на суфлёра.",
+        "«{name}» так провалил заказ, что даже прибор притворился тостером.",
+        "Техника безопасности плачет от «{name}», но квитанцию мы выписали.",
+        "Подача сгорела: от «{name}» взвыла сирена, а заказчик сбежал.",
     ),
+    "meh": (
+        "«{name}» — на вкус как пресный кисель. Съедобно, но без единой искры.",
+        "Формально «{name}» прошёл по бумажке, но инспектор уже зевает.",
+        "Физика пожала плечами: «{name}» работает, но где же спецэффекты?",
+        "Смотрю на «{name}» и лениво моргаю. Ну, бывало и поинтереснее.",
+        "Вялый этюд в полутонах: «{name}» дотянул до финала без оваций.",
+        "«{name}» — как шутка без развязки: вроде понятно, а смеяться некому.",
+        "С натяжкой пойдёт: заказчик хмыкнул на «{name}» и молча кивнул.",
+        "Слишком спокойно и предсказуемо — «{name}» еле дотянул до зачёта.",
+    ),
+}
+
+_RAW_STARTER_ROASTS: tuple[str, ...] = (
+    "Эй, «{name}» же сырой с полки! Смешай хоть с чем-нибудь, шеф в ярости!",
+    "Нарушение ГОСТ: «{name}» сдан без синтеза! Это коллайдер, а не склад.",
+    "Кинуть голый «{name}» в окно сдачи? Даже с дивана видно эту халтуру.",
+    "Наука против лени: «{name}» — сырой стартер, сперва свари реакцию!",
+    "Позор на премьере: принести «{name}» без единого скрещивания!",
+    "Стендап отменяется: сдать стартер «{name}» всухую — плохая шутка.",
+    "Прибор обиделся: «{name}» даже не нагрелся! Столкни две сферы в колбе.",
+    "Сырьё на входе не берём! Преврати «{name}» в настоящий синтез.",
+)
+
+_DUPLICATE_ROASTS: tuple[str, ...] = (
+    "«{name}» уже был в прошлом дубле! Хватит греть вчерашний суп.",
+    "Дубликат по акту! «{name}» уже отбракован в этом заказе — ищи новый.",
+    "Опыт с «{name}» мы уже видели! Науке нужен новый синтез, а не повтор.",
+    "Опять «{name}»? Кнопка заела или память как у золотой рыбки? Мяу.",
+    "Сыграть «{name}» на бис после провала? Зал требует нового героя!",
+    "Серьёзно, снова «{name}»? Дважды одну шутку рассказывать нечестно.",
+    "Реактор фиксирует дежавю: «{name}» уже сдавался сюда. Меняй рецепт!",
+    "Повтор в колбе! «{name}» во второй раз не проскочит — свари другое.",
 )
 
 
@@ -418,6 +484,41 @@ def generate_fallback_element(
     )
 
 
+def _matches_recent(candidate: str, recent_norm: set[str]) -> bool:
+    cand_norm = normalize_text(candidate)
+    if cand_norm in recent_norm:
+        return True
+    for prev in recent_norm:
+        if len(prev) >= 12 and (cand_norm in prev or prev in cand_norm):
+            return True
+    return False
+
+
+def _pick_verdict_from_pool(
+    pool: tuple[str, ...],
+    short_name: str,
+    digest: bytes,
+    attempt_number: int | None,
+    mood_seed: int | None,
+    recent_verdicts: Sequence[str] | None,
+) -> str:
+    """Pick a deterministic non-repeating verdict line from pool."""
+    recent_norm = {
+        normalize_text(v)
+        for v in (recent_verdicts or ())
+        if isinstance(v, str) and v.strip()
+    }
+    attempt_offset = (attempt_number - 1) if attempt_number is not None else 0
+    seed_offset = mood_seed if mood_seed is not None else 0
+    base_idx = (digest[2] + attempt_offset + seed_offset) % len(pool)
+
+    for offset in range(len(pool)):
+        candidate = pool[(base_idx + offset) % len(pool)].format(name=short_name)[:140]
+        if not _matches_recent(candidate, recent_norm):
+            return candidate
+    return pool[base_idx].format(name=short_name)[:140]
+
+
 def generate_fallback_verdict(
     order_id: str,
     order_text: str,
@@ -425,10 +526,47 @@ def generate_fallback_verdict(
     behavior: ElementBehavior,
     flavor: str = "",
     condition: Condition | None = None,
+    attempt_number: int | None = None,
+    recent_verdicts: Sequence[str] | None = None,
+    is_raw_starter: bool | None = None,
+    is_duplicate: bool | None = None,
+    mood_seed: int | None = None,
 ) -> tuple[int, str, JudgeReactionTag, int]:
     """Deterministically score and roast a submitted element for a Quantum Order."""
-    seed = f"{normalize_text(order_id)}|{normalize_text(element_name)}|{behavior}|{condition or 'none'}"
+    seed = (
+        f"{normalize_text(order_id)}|{normalize_text(element_name)}|"
+        f"{behavior}|{condition or 'none'}"
+    )
     digest = hashlib.sha256(seed.encode("utf-8")).digest()
+
+    clean_name = " ".join(element_name.strip().split())[:22]
+    short_name = (clean_name[0].upper() + clean_name[1:]) if clean_name else "Нечто"
+
+    if is_duplicate:
+        score = 6 + (digest[0] % 16)
+        tag: JudgeReactionTag = "disaster"
+        verdict = _pick_verdict_from_pool(
+            _DUPLICATE_ROASTS,
+            short_name=short_name,
+            digest=digest,
+            attempt_number=attempt_number,
+            mood_seed=mood_seed,
+            recent_verdicts=recent_verdicts,
+        )
+        return score, verdict, tag, compute_resonance_bonus(score)
+
+    if is_raw_starter:
+        score = 8 + (digest[0] % 16)
+        tag = "disaster"
+        verdict = _pick_verdict_from_pool(
+            _RAW_STARTER_ROASTS,
+            short_name=short_name,
+            digest=digest,
+            attempt_number=attempt_number,
+            mood_seed=mood_seed,
+            recent_verdicts=recent_verdicts,
+        )
+        return score, verdict, tag, compute_resonance_bonus(score)
 
     order_words = {
         w[:4]
@@ -448,7 +586,7 @@ def generate_fallback_verdict(
     score = max(12, min(97, score))
 
     if score >= 82:
-        tag: JudgeReactionTag = (
+        tag = (
             "chaotic" if behavior in ("unstable", "chain_spark") and digest[1] % 2 == 0 else "genius"
         )
     elif behavior in ("unstable", "chain_spark", "repel") or score >= 62:
@@ -458,27 +596,14 @@ def generate_fallback_verdict(
     else:
         tag = "meh"
 
-    clean_name = " ".join(element_name.strip().split())[:22]
-    short_name = (clean_name[0].upper() + clean_name[1:]) if clean_name else "Нечто"
-    templates: dict[JudgeReactionTag, tuple[str, ...]] = {
-        "genius": (
-            f"«{short_name}» закрывает заказ раньше, чем заказчик опомнился!",
-            f"Безумие сработало: «{short_name}» — ровно то, что просила физика.",
-        ),
-        "chaotic": (
-            f"«{short_name}» чуть не разнёс прибор, но заказчик в полном восторге!",
-            f"Никто не просил так громко, зато «{short_name}» решил задачу.",
-        ),
-        "disaster": (
-            f"«{short_name}» устроил ЧП в колбе. Заказчик ушёл писать жалобу.",
-            f"Техника безопасности плачет от «{short_name}», но бонус начислен.",
-        ),
-        "meh": (
-            f"«{short_name}» — сомнительно, но для эксперимента сойдёт.",
-            f"Заказчик хмыкнул на «{short_name}», но квантовую квитанцию подписал.",
-        ),
-    }
-    verdict = templates[tag][digest[2] % len(templates[tag])][:140]
+    verdict = _pick_verdict_from_pool(
+        _JUDGE_TEMPLATES[tag],
+        short_name=short_name,
+        digest=digest,
+        attempt_number=attempt_number,
+        mood_seed=mood_seed,
+        recent_verdicts=recent_verdicts,
+    )
     return score, verdict, tag, compute_resonance_bonus(score)
 
 

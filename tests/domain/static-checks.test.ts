@@ -108,9 +108,15 @@ describe('app/src/domain static constraints & CONTRACTS exports', () => {
       'canonicalKey',
       'generateLocalFallback',
       'getCurrentOrder',
+      'pickNextOrder',
+      'getOrderById',
+      'getPenaltyScenarioById',
+      'resolvePenaltySynthesis',
       'evaluateOrderOffline',
       'judgeOrderWithFallback',
       'pickPerformanceEffect',
+      'getOnboardingGoal',
+      'getQuestCoachStep',
       'getMutatorById',
       'pickMutatorChoices',
     ]
@@ -126,7 +132,9 @@ describe('app/src/domain static constraints & CONTRACTS exports', () => {
     assert.ok(domainIndex.API_DEFAULTS)
     assert.ok(domainIndex.PHYSICS_CONSTANTS)
     assert.ok(domainIndex.RESONANCE_RULES)
+    assert.ok(domainIndex.JUDGE_PATIENCE)
     assert.ok(Array.isArray(domainIndex.QUANTUM_ORDERS))
+    assert.ok(domainIndex.PENALTY_SCENARIOS)
     assert.ok(Array.isArray(domainIndex.ROGUELIKE_MUTATORS))
   })
 })

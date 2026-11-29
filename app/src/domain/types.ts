@@ -71,6 +71,15 @@ export type JudgeReactionTag = 'genius' | 'chaos' | 'fail' | 'meh'
 
 export type OrderHintMode = 'any' | 'gentle' | 'impact' | 'centrifuge'
 
+export type OrderCategory =
+  | 'kitchen'
+  | 'animals'
+  | 'space'
+  | 'magic'
+  | 'extreme'
+  | 'scanner'
+  | 'office'
+
 export interface OrderDef {
   id: string
   caller: string
@@ -80,6 +89,16 @@ export interface OrderDef {
   preferredBehaviors: ElementBehavior[]
   preferredKeywords: string[]
   antiKeywords?: string[]
+  category?: OrderCategory
+  isScannerOrder?: boolean
+}
+
+export interface JudgeAttemptContext {
+  attempt_number?: number
+  recent_verdicts?: ReadonlyArray<string>
+  is_raw_starter?: boolean
+  is_duplicate?: boolean
+  mood_seed?: number
 }
 
 export interface JudgeApiRequest {
@@ -87,6 +106,11 @@ export interface JudgeApiRequest {
   order_text: string
   element: ElementDef
   lang: 'ru'
+  attempt_number?: number
+  recent_verdicts?: string[]
+  is_raw_starter?: boolean
+  is_duplicate?: boolean
+  mood_seed?: number
 }
 
 export interface JudgeApiResponse {
@@ -212,6 +236,38 @@ export interface QuestProgress {
   completedAtMs?: number
 }
 
+export type OnboardingStepId = 'gentle' | 'impact' | 'centrifuge' | 'shake'
+
+export interface OnboardingProgress {
+  gentle: boolean
+  impact: boolean
+  centrifuge: boolean
+  shake: boolean
+}
+
+export interface OnboardingGoalView {
+  stepId: OnboardingStepId | null
+  stepNumber: number
+  totalSteps: number
+  completedCount: number
+  title: string
+  shortPrompt: string
+  hintText: string
+  isComplete: boolean
+}
+
+export type PenaltyScenarioId = 'idiot_sandwich' | 'flask_duty_clown'
+
+export interface PenaltyScenarioDef {
+  id: PenaltyScenarioId
+  title: string
+  promptHint: string
+  elementA: ElementDef
+  elementB: ElementDef
+  result: ElementDef
+  roast: string
+}
+
 export interface ProgressionSnapshot {
   version: number
   resonance: number
@@ -225,8 +281,30 @@ export interface ProgressionSnapshot {
   activeMutatorId: MutatorId | null
   completedOrderIds: string[]
   currentOrderIndex: number
+  currentOrderId: string
+  recentOrderIds: string[]
+  orderPatience: number
+  orderSubmittedIds: string[]
+  activePenaltyId: PenaltyScenarioId | null
+  penaltyCount: number
+  recentJudgeVerdicts: string[]
   bestJudgeScore: number
   collapseCycle: number
+  onboarding: OnboardingProgress
+}
+
+export interface OrderPenaltyResult {
+  snapshot: ProgressionSnapshot
+  accepted: boolean
+  isStrike: boolean
+  isRawStarter: boolean
+  isDuplicate: boolean
+  patienceRemaining: number
+  resonanceDelta: number
+  penaltyPercent: 0 | 5 | 10
+  triggeredPenalty: PenaltyScenarioDef | null
+  orderAdvanced: boolean
+  readyForCollapse: boolean
 }
 
 export interface ProgressionUpdate {

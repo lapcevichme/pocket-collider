@@ -100,6 +100,11 @@ class JudgeRequest(BaseModel):
     element: JudgeElementInput
     condition: Condition | None = None
     lang: str = Field(default="ru", min_length=2, max_length=8)
+    attempt_number: int | None = Field(default=None, ge=1, le=20)
+    recent_verdicts: list[str] = Field(default_factory=list, max_length=5)
+    is_raw_starter: bool | None = None
+    is_duplicate: bool | None = None
+    mood_seed: int | None = None
 
     @field_validator("order_id", "order_text")
     @classmethod
@@ -108,6 +113,22 @@ class JudgeRequest(BaseModel):
         if not stripped:
             raise ValueError("Order field must not be empty")
         return stripped
+
+    @field_validator("recent_verdicts", mode="before")
+    @classmethod
+    def _coerce_recent_verdicts(cls, value: object) -> object:
+        if value is None:
+            return []
+        return value
+
+    @field_validator("recent_verdicts")
+    @classmethod
+    def _clean_recent_verdicts(cls, value: list[str]) -> list[str]:
+        return [
+            item.strip()[:200]
+            for item in value
+            if isinstance(item, str) and item.strip()
+        ]
 
 
 class JudgeResponse(BaseModel):
